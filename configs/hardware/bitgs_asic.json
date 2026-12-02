@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "clock_hz": 1000000000,
+  "dram": {
+    "peak_read_bytes_per_second": 204800000000,
+    "burst_bytes": 64,
+    "cold_read_latency_cycles": 120,
+    "maximum_outstanding_reads": 64
+  },
+  "ppu": {
+    "lanes": 16,
+    "group_size": 16,
+    "coarse_batch_cycles": 28,
+    "position_refinement_batch_cycles": 8,
+    "shape_refinement_batch_cycles": 11,
+    "combined_refinement_batch_cycles": 14,
+    "refinement_layers": 4
+  },
+  "qisu": {
+    "keys_per_cycle": 16,
+    "baseline_radix_passes": 6,
+    "heap_compare_width": 3,
+    "ordered_fifo_entries": 32
+  },
+  "dblu": {
+    "rf_cam_entries": 32,
+    "request_merge_entries": 32,
+    "burst_assembly_entries": 32,
+    "cam_lookup_cycles": 1,
+    "request_merge_cycles": 1
+  },
+  "cbru": {
+    "gcu_lanes": 6,
+    "pixels_per_gcu_lane": 4,
+    "contexts": 32,
+    "color_channels": 3,
+    "significand_bits": 24,
+    "digit_bits": 4,
+    "digits_per_operand": 6,
+    "partial_product_multipliers": 18,
+    "reference_blending_lanes": 64,
+    "dppa_instances": 46,
+    "reconfigurable_dppa_instances": 18,
+    "rounding_check_contexts_per_instance_per_cycle": 2,
+    "diagonal_rounding_check_cycles": 1,
+    "pixel_state_banks": 16
+  },
+  "provenance": {
+    "clock_and_memory_bandwidth": "DeGS 1 GHz and LPDDR5-6400 256-bit evaluation configuration",
+    "ppu_qisu_dblu_cbru": "paper/HardwareDesign and configs/bitgs.json",
+    "dppa_instances": "46 dedicated diagonal arrays remain active in every mode; each of the six GCU lanes contributes three DPPA-equivalent slices when contribution-aware bit rendering is enabled, preserving the 64-lane multiplier budget without adding multiplier area",
+    "gcu_issue_width": "six SIMD4 contribution lanes reuse the four configured FP32 FMAs per lane across four pixels sharing one Gaussian",
+    "burst_bytes": "explicit controller-interface assumption used only for transaction counts",
+    "cold_read_latency_cycles": "explicit 120 ns LPDDR5 controller assumption applied once per nonempty stream",
+    "sensitivity_required": [
+      "dram.burst_bytes",
+      "dram.cold_read_latency_cycles",
+      "dram.maximum_outstanding_reads"
+    ]
+  }
+}
+

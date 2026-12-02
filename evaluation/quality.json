@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "dataset_manifest": "datasets/manifest.json",
+  "ground_truth_manifest": "datasets/manifests/ground_truth.json",
+  "fp32_quality_views": "data/quality/fp32_quality_views.csv",
+  "fp32_quality_manifest": "data/quality/fp32_quality_manifest.json",
+  "rendering_config": "configs/rendering.json",
+  "output": "results/bitgs_simulator/quality.json",
+  "morton_bits_per_axis": 10,
+  "ssim_window_size": 11,
+  "ssim_sigma": 1.5,
+  "lpips_network": "vgg",
+  "lpips_version": "0.1",
+  "quality_tolerances": {
+    "minimum_fidelity_psnr_db": 60.0,
+    "minimum_fidelity_ssim": 0.9999,
+    "maximum_fidelity_lpips_vgg": 0.001,
+    "maximum_absolute_gt_psnr_delta_db": 0.01,
+    "maximum_absolute_gt_ssim_delta": 0.0001,
+    "maximum_absolute_gt_lpips_vgg_delta": 0.0001
+  }
+}

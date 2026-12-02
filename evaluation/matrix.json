@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "workload_id": "six_scene_native",
+  "renderer_config_id": "common_fp32_native",
+  "hardware_config_id": "bitgs_paper",
+  "simulator_ablation_manifest": "ablations.json",
+  "performance_target_manifest": "targets.json",
+  "platform_ids": [
+    "gcc_lpddr4_51p2",
+    "degs_lpddr5_204p8",
+    "matched_degs64_lpddr5_204p8"
+  ],
+  "quality_contract": {
+    "dynamic_vs_full_layer_reference": "bitwise_equal",
+    "dppa_vs_full_fp32_update": "bitwise_equal",
+    "full_layer_vs_original_fp32": "measure_separately",
+    "gt_metrics": [
+      "psnr_db",
+      "ssim",
+      "lpips_vgg"
+    ],
+    "quality_tolerances": "quality.json"
+  },
+  "experiments": [
+    {
+      "id": "E1",
+      "challenge": "Challenge 1",
+      "status": "planned",
+      "method_ids": [
+        "gcc",
+        "degs",
+        "degs_pledge_policy",
+        "degs_camera_precision",
+        "layered_static",
+        "progressive_sync",
+        "bitgs_no_cam",
+        "bitgs_no_merge",
+        "bitgs"
+      ],
+      "metrics": [
+        "logical_attribute_bytes",
+        "unique_gaussian_stream_layer_requests",
+        "dram_read_bytes",
+        "dram_write_bytes",
+        "dram_read_transactions",
+        "burst_overfetch_bytes",
+        "refinement_rounds",
+        "interval_and_reprojection_cost",
+        "frame_cycles",
+        "quality"
+      ]
+    },
+    {
+      "id": "E2",
+      "challenge": "Challenge 2",
+      "status": "planned",
+      "method_ids": [
+        "fp32_reference",
+        "degs",
+        "bitgs_no_cpc",
+        "degs_reorg_bit_backend",
+        "bitgs"
+      ],
+      "controlled_inputs": [
+        "visibility_w",
+        "rgb_c",
+        "accumulator_C",
+        "accepted_contributions",
+        "depth_order"
+      ],
+      "metrics": [
+        "generated_4x4_blocks",
+        "active_multiplier_slots",
+        "available_multiplier_slots",
+        "rounding_check_cycles",
+        "dependency_stall_cycles",
+        "cpc_cost",
+        "frame_cycles",
+        "bitwise_mismatches"
+      ]
+    },
+    {
+      "id": "E3",
+      "challenge": "end_to_end",
+      "status": "planned",
+      "method_ids": [
+        "gcc",
+        "degs",
+        "degs_pledge_policy",
+        "progressive_sync",
+        "bitgs"
+      ],
+      "metrics": [
+        "single_frame_latency",
+        "steady_state_throughput",
+        "energy_per_frame",
+        "resource_cost",
+        "quality"
+      ],
+      "full_workload_required": true
+    }
+  ],
+  "aggregation": {
+    "per_view_required": true,
+    "per_scene_required": true,
+    "cross_scene_speedup": "geometric_mean",
+    "traffic_and_energy": "declare_total_weighting_or_scene_mean"
+  },
+  "extended_workloads": [
+    "resolution_scaling",
+    "ordered_camera_sequence",
+    "memory_and_buffer_sensitivity"
+  ],
+  "run_record_required_fields": [
+    "run_id",
+    "command",
+    "code_fingerprint",
+    "input_fingerprint",
+    "resolved_configuration",
+    "environment",
+    "completion_state",
+    "per_view_results",
+    "validation_summary"
+  ]
+}

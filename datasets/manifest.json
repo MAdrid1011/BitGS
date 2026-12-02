@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "id": "six_scene_native",
+  "data_root_relative_to_artifact": "datasets/cache",
+  "model_iteration": 30000,
+  "sh_degree": 3,
+  "fixed_gaussian_count": true,
+  "test_view_count": 138,
+  "calibration_view_count": 96,
+  "pins": {
+    "manifests/checkpoints.json": "93696c0b86c4b3f391418f57689006a5c7dbd9b7fa5732dfb3f75aebceafd746",
+    "manifests/views.json": "339e0e1ccdf96fba856ab6b038e4d06c47f24a5976ec6080225dec2824959adf",
+    "manifests/ground_truth.json": "89c1a88eff77a286f38dc77ee0ba047d96d803e6f7c3d4f23cfe148c3a20e818",
+    "manifests/data_inventory.json": "c42272e2711b29febafa1a62534c7322bf2568de0e8fae860e6d2353b855c0d7"
+  },
+  "scenes": [
+    {
+      "id": "bicycle",
+      "dataset": "Mip-NeRF 360",
+      "gaussians": 6131954,
+      "sh_degree": 3,
+      "test_views": 25,
+      "calibration_views": 16,
+      "width": 1237,
+      "height": 822,
+      "model": "data/bicycle/point_cloud.ply"
+    },
+    {
+      "id": "garden",
+      "dataset": "Mip-NeRF 360",
+      "gaussians": 5834784,
+      "sh_degree": 3,
+      "test_views": 24,
+      "calibration_views": 16,
+      "width": 1297,
+      "height": 840,
+      "model": "data/garden/point_cloud.ply"
+    },
+    {
+      "id": "stump",
+      "dataset": "Mip-NeRF 360",
+      "gaussians": 4961797,
+      "sh_degree": 3,
+      "test_views": 16,
+      "calibration_views": 16,
+      "width": 1245,
+      "height": 825,
+      "model": "data/stump/point_cloud.ply"
+    },
+    {
+      "id": "treehill",
+      "dataset": "Mip-NeRF 360",
+      "gaussians": 3783761,
+      "sh_degree": 3,
+      "test_views": 18,
+      "calibration_views": 16,
+      "width": 1267,
+      "height": 832,
+      "model": "data/treehill/point_cloud.ply"
+    },
+    {
+      "id": "flowers",
+      "dataset": "Mip-NeRF 360",
+      "gaussians": 3636448,
+      "sh_degree": 3,
+      "test_views": 22,
+      "calibration_views": 16,
+      "width": 1256,
+      "height": 828,
+      "model": "data/flowers/point_cloud.ply"
+    },
+    {
+      "id": "drjohnson",
+      "dataset": "Deep Blending",
+      "gaussians": 3405153,
+      "sh_degree": 3,
+      "test_views": 33,
+      "calibration_views": 16,
+      "width": 1332,
+      "height": 876,
+      "model": "data/drjohnson/point_cloud.ply"
+    }
+  ]
+}

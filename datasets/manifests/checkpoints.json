@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "created_date": "2026-11-10",
+  "source_url": "https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/datasets/pretrained/models.zip",
+  "source_project": "https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/",
+  "checkpoint_iteration": 30000,
+  "selection_rule": "Six largest native Gaussian counts among the 13 official pretrained iteration_30000 scenes; selected before new quantization experiments.",
+  "retention": "Keep one original PLY, cameras.json and source.json per selected scene locally. No duplicate compressed archive or tensor/image dumps.",
+  "total_expected_ply_bytes": 6882975648,
+  "scenes": [
+    {
+      "name": "bicycle",
+      "dataset": "Mip-NeRF 360",
+      "environment": "outdoor",
+      "gaussians": 6131954,
+      "sh_degree": 3,
+      "sh_coefficients_per_gaussian": 48,
+      "fp32_sh_bytes": 1177335168,
+      "expected_ply_bytes": 1520726124,
+      "relative_directory": "data/bicycle",
+      "files": [
+        {
+          "filename": "cameras.json",
+          "archive_entry": "bicycle/cameras.json",
+          "local_header_offset": 38,
+          "compressed_bytes": 25147,
+          "expected_sha256": "5f0ebcb6b33e415061a485ed9961fb277cf7e875586f0d82d88b746d9d9fd502",
+          "expected_bytes": 77427,
+          "expected_crc32": "fd1d74d3"
+        },
+        {
+          "filename": "point_cloud.ply",
+          "archive_entry": "bicycle/point_cloud/iteration_30000/point_cloud.ply",
+          "local_header_offset": 1470979,
+          "compressed_bytes": 1353363151,
+          "expected_bytes": 1520726124,
+          "expected_sha256": "64d357cb25bd85f710f8551a18d830f8497277fbd8c5805adfd72ffe9ca78227",
+          "expected_crc32": "ebf2474a"
+        }
+      ]
+    },
+    {
+      "name": "garden",
+      "dataset": "Mip-NeRF 360",
+      "environment": "outdoor",
+      "gaussians": 5834784,
+      "sh_degree": 3,
+      "sh_coefficients_per_gaussian": 48,
+      "fp32_sh_bytes": 1120278528,
+      "expected_ply_bytes": 1447027964,
+      "relative_directory": "data/garden",
+      "files": [
+        {
+          "filename": "cameras.json",
+          "archive_entry": "garden/cameras.json",
+          "local_header_offset": 5618887297,
+          "compressed_bytes": 23981,
+          "expected_sha256": "60986440d8fdc73b9e8e2493a9b745016e20bf5275963f1c49ee64f8e616a391",
+          "expected_bytes": 73600,
+          "expected_crc32": "0389df27"
+        },
+        {
+          "filename": "point_cloud.ply",
+          "archive_entry": "garden/point_cloud/iteration_30000/point_cloud.ply",
+          "local_header_offset": 5620956900,
+          "compressed_bytes": 1290779747,
+          "expected_bytes": 1447027964,
+          "expected_sha256": "16701d5e0630dfaca74f8794ed7ce2aa23fa922f87dc09a7e37484e8d3f82d5a",
+          "expected_crc32": "2d0a09ee"
+        }
+      ]
+    },
+    {
+      "name": "stump",
+      "dataset": "Mip-NeRF 360",
+      "environment": "outdoor",
+      "gaussians": 4961797,
+      "sh_degree": 3,
+      "sh_coefficients_per_gaussian": 48,
+      "fp32_sh_bytes": 952665024,
+      "expected_ply_bytes": 1230527188,
+      "relative_directory": "data/stump",
+      "files": [
+        {
+          "filename": "cameras.json",
+          "archive_entry": "stump/cameras.json",
+          "local_header_offset": 10090606725,
+          "compressed_bytes": 16302,
+          "expected_sha256": "3b42c72e8dbdf920852f40d6a40039c6374650a115bd58bd2f68ccb6312ddba7",
+          "expected_bytes": 49776,
+          "expected_crc32": "5130c0ad"
+        },
+        {
+          "filename": "point_cloud.ply",
+          "archive_entry": "stump/point_cloud/iteration_30000/point_cloud.ply",
+          "local_header_offset": 10091466816,
+          "compressed_bytes": 1109420591,
+          "expected_bytes": 1230527188,
+          "expected_sha256": "e9186b7ab8764680d88fee193efda0a1db437c5ebe437a889284d3163c2f8389",
+          "expected_crc32": "7a844976"
+        }
+      ]
+    },
+    {
+      "name": "treehill",
+      "dataset": "Mip-NeRF 360",
+      "environment": "outdoor",
+      "gaussians": 3783761,
+      "sh_degree": 3,
+      "sh_coefficients_per_gaussian": 48,
+      "fp32_sh_bytes": 726482112,
+      "expected_ply_bytes": 938374260,
+      "relative_directory": "data/treehill",
+      "files": [
+        {
+          "filename": "cameras.json",
+          "archive_entry": "treehill/cameras.json",
+          "local_header_offset": 12388503807,
+          "compressed_bytes": 18444,
+          "expected_sha256": "7a73ae2795b71fc6a7477a19c1cc76a34b48904fc9c43ba3c2cf93413672c396",
+          "expected_bytes": 56201,
+          "expected_crc32": "fc3331eb"
+        },
+        {
+          "filename": "point_cloud.ply",
+          "archive_entry": "treehill/point_cloud/iteration_30000/point_cloud.ply",
+          "local_header_offset": 12389905633,
+          "compressed_bytes": 829119730,
+          "expected_bytes": 938374260,
+          "expected_sha256": "9ee08b775582f627b37e67fb16491d50cc66537935d9d8326cf6ba5af3e533ad",
+          "expected_crc32": "a9916ad2"
+        }
+      ]
+    },
+    {
+      "name": "flowers",
+      "dataset": "Mip-NeRF 360",
+      "environment": "outdoor",
+      "gaussians": 3636448,
+      "sh_degree": 3,
+      "sh_coefficients_per_gaussian": 48,
+      "fp32_sh_bytes": 698198016,
+      "expected_ply_bytes": 901840636,
+      "relative_directory": "data/flowers",
+      "files": [
+        {
+          "filename": "cameras.json",
+          "archive_entry": "flowers/cameras.json",
+          "local_header_offset": 4262105030,
+          "compressed_bytes": 22533,
+          "expected_sha256": "972cfa89b17cd05d0f41faa95e696f9d7aa6099fd38ab3dba296b797a6ccbdc9",
+          "expected_bytes": 69212,
+          "expected_crc32": "a1754f07"
+        },
+        {
+          "filename": "point_cloud.ply",
+          "archive_entry": "flowers/point_cloud/iteration_30000/point_cloud.ply",
+          "local_header_offset": 4263145091,
+          "compressed_bytes": 810228197,
+          "expected_bytes": 901840636,
+          "expected_sha256": "f2f060ef6d99644f5822aae68f7787c1ec5cfa1a8a7af430adab6b6bfce5cd0c",
+          "expected_crc32": "5aaeb803"
+        }
+      ]
+    },
+    {
+      "name": "drjohnson",
+      "dataset": "Deep Blending",
+      "environment": "indoor",
+      "gaussians": 3405153,
+      "sh_degree": 3,
+      "sh_coefficients_per_gaussian": 48,
+      "fp32_sh_bytes": 653789376,
+      "expected_ply_bytes": 844479476,
+      "relative_directory": "data/drjohnson",
+      "files": [
+        {
+          "filename": "cameras.json",
+          "archive_entry": "drjohnson/cameras.json",
+          "local_header_offset": 3123184169,
+          "compressed_bytes": 33890,
+          "expected_sha256": "5419993e3ebde5f59e50976a2b7f08708a161794ce83b36871602945a62fb503",
+          "expected_bytes": 105635,
+          "expected_crc32": "bcf444d6"
+        },
+        {
+          "filename": "point_cloud.ply",
+          "archive_entry": "drjohnson/point_cloud/iteration_30000/point_cloud.ply",
+          "local_header_offset": 3124408130,
+          "compressed_bytes": 735160560,
+          "expected_bytes": 844479476,
+          "expected_sha256": "93b443fdebae902c7eee96a3f34f44539c1fbac94f87f48bde8c0e8bca8ac1e6",
+          "expected_crc32": "66dd518a"
+        }
+      ]
+    }
+  ],
+  "selection_candidates": [
+    {
+      "name": "bicycle",
+      "gaussians": 6131954,
+      "expected_ply_bytes": 1520726124
+    },
+    {
+      "name": "garden",
+      "gaussians": 5834784,
+      "expected_ply_bytes": 1447027964
+    },
+    {
+      "name": "stump",
+      "gaussians": 4961797,
+      "expected_ply_bytes": 1230527188
+    },
+    {
+      "name": "treehill",
+      "gaussians": 3783761,
+      "expected_ply_bytes": 938374260
+    },
+    {
+      "name": "flowers",
+      "gaussians": 3636448,
+      "expected_ply_bytes": 901840636
+    },
+    {
+      "name": "drjohnson",
+      "gaussians": 3405153,
+      "expected_ply_bytes": 844479476
+    },
+    {
+      "name": "playroom",
+      "gaussians": 2546116,
+      "expected_ply_bytes": 631438300
+    },
+    {
+      "name": "truck",
+      "gaussians": 2541226,
+      "expected_ply_bytes": 630225580
+    },
+    {
+      "name": "kitchen",
+      "gaussians": 1852335,
+      "expected_ply_bytes": 459380612
+    },
+    {
+      "name": "room",
+      "gaussians": 1593376,
+      "expected_ply_bytes": 395158780
+    },
+    {
+      "name": "bonsai",
+      "gaussians": 1244819,
+      "expected_ply_bytes": 308716644
+    },
+    {
+      "name": "counter",
+      "gaussians": 1222956,
+      "expected_ply_bytes": 303294620
+    },
+    {
+      "name": "train",
+      "gaussians": 1026508,
+      "expected_ply_bytes": 254575516
+    }
+  ]
+}

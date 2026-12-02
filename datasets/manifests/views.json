@@ -1,0 +1,1700 @@
+{
+  "schema_version": 2,
+  "created_at_utc": "2026-11-11T02:21:55.654828+00:00",
+  "split_rule": "Official eval=True checkpoint export order: cameras.json contains the ceil(N/8) LLFF-hold test cameras first, followed by training cameras.",
+  "calibration_sample_rule": "16 deterministic equally spaced ranks from the remaining training cameras",
+  "scenes": [
+    {
+      "name": "bicycle",
+      "camera_count": 194,
+      "official_test_count": 25,
+      "test_views": [
+        {
+          "index": 0,
+          "camera_id": 0,
+          "img_name": "_DSC8679",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 1,
+          "camera_id": 1,
+          "img_name": "_DSC8687",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 2,
+          "camera_id": 2,
+          "img_name": "_DSC8695",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 3,
+          "camera_id": 3,
+          "img_name": "_DSC8703",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 4,
+          "camera_id": 4,
+          "img_name": "_DSC8711",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 5,
+          "camera_id": 5,
+          "img_name": "_DSC8719",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 6,
+          "camera_id": 6,
+          "img_name": "_DSC8727",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 7,
+          "camera_id": 7,
+          "img_name": "_DSC8735",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 8,
+          "camera_id": 8,
+          "img_name": "_DSC8744",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 9,
+          "camera_id": 9,
+          "img_name": "_DSC8752",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 10,
+          "camera_id": 10,
+          "img_name": "_DSC8760",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 11,
+          "camera_id": 11,
+          "img_name": "_DSC8768",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 12,
+          "camera_id": 12,
+          "img_name": "_DSC8776",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 13,
+          "camera_id": 13,
+          "img_name": "_DSC8784",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 14,
+          "camera_id": 14,
+          "img_name": "_DSC8792",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 15,
+          "camera_id": 15,
+          "img_name": "_DSC8800",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 16,
+          "camera_id": 16,
+          "img_name": "_DSC8808",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 17,
+          "camera_id": 17,
+          "img_name": "_DSC8816",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 18,
+          "camera_id": 18,
+          "img_name": "_DSC8824",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 19,
+          "camera_id": 19,
+          "img_name": "_DSC8832",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 20,
+          "camera_id": 20,
+          "img_name": "_DSC8840",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 21,
+          "camera_id": 21,
+          "img_name": "_DSC8848",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 22,
+          "camera_id": 22,
+          "img_name": "_DSC8856",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 23,
+          "camera_id": 23,
+          "img_name": "_DSC8864",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 24,
+          "camera_id": 24,
+          "img_name": "_DSC8872",
+          "native_width": 4946,
+          "native_height": 3286
+        }
+      ],
+      "calibration_sample": [
+        {
+          "index": 25,
+          "camera_id": 25,
+          "img_name": "_DSC8680",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 36,
+          "camera_id": 36,
+          "img_name": "_DSC8692",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 47,
+          "camera_id": 47,
+          "img_name": "_DSC8705",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 59,
+          "camera_id": 59,
+          "img_name": "_DSC8718",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 70,
+          "camera_id": 70,
+          "img_name": "_DSC8731",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 81,
+          "camera_id": 81,
+          "img_name": "_DSC8745",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 92,
+          "camera_id": 92,
+          "img_name": "_DSC8757",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 103,
+          "camera_id": 103,
+          "img_name": "_DSC8770",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 115,
+          "camera_id": 115,
+          "img_name": "_DSC8783",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 126,
+          "camera_id": 126,
+          "img_name": "_DSC8796",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 137,
+          "camera_id": 137,
+          "img_name": "_DSC8809",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 148,
+          "camera_id": 148,
+          "img_name": "_DSC8821",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 159,
+          "camera_id": 159,
+          "img_name": "_DSC8834",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 171,
+          "camera_id": 171,
+          "img_name": "_DSC8847",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 182,
+          "camera_id": 182,
+          "img_name": "_DSC8860",
+          "native_width": 4946,
+          "native_height": 3286
+        },
+        {
+          "index": 193,
+          "camera_id": 193,
+          "img_name": "_DSC8873",
+          "native_width": 4946,
+          "native_height": 3286
+        }
+      ]
+    },
+    {
+      "name": "garden",
+      "camera_count": 185,
+      "official_test_count": 24,
+      "test_views": [
+        {
+          "index": 0,
+          "camera_id": 0,
+          "img_name": "DSC07956",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 1,
+          "camera_id": 1,
+          "img_name": "DSC07964",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 2,
+          "camera_id": 2,
+          "img_name": "DSC07972",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 3,
+          "camera_id": 3,
+          "img_name": "DSC07980",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 4,
+          "camera_id": 4,
+          "img_name": "DSC07988",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 5,
+          "camera_id": 5,
+          "img_name": "DSC07996",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 6,
+          "camera_id": 6,
+          "img_name": "DSC08004",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 7,
+          "camera_id": 7,
+          "img_name": "DSC08012",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 8,
+          "camera_id": 8,
+          "img_name": "DSC08020",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 9,
+          "camera_id": 9,
+          "img_name": "DSC08028",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 10,
+          "camera_id": 10,
+          "img_name": "DSC08036",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 11,
+          "camera_id": 11,
+          "img_name": "DSC08044",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 12,
+          "camera_id": 12,
+          "img_name": "DSC08052",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 13,
+          "camera_id": 13,
+          "img_name": "DSC08060",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 14,
+          "camera_id": 14,
+          "img_name": "DSC08068",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 15,
+          "camera_id": 15,
+          "img_name": "DSC08076",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 16,
+          "camera_id": 16,
+          "img_name": "DSC08084",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 17,
+          "camera_id": 17,
+          "img_name": "DSC08092",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 18,
+          "camera_id": 18,
+          "img_name": "DSC08100",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 19,
+          "camera_id": 19,
+          "img_name": "DSC08108",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 20,
+          "camera_id": 20,
+          "img_name": "DSC08116",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 21,
+          "camera_id": 21,
+          "img_name": "DSC08124",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 22,
+          "camera_id": 22,
+          "img_name": "DSC08132",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 23,
+          "camera_id": 23,
+          "img_name": "DSC08140",
+          "native_width": 5187,
+          "native_height": 3361
+        }
+      ],
+      "calibration_sample": [
+        {
+          "index": 24,
+          "camera_id": 24,
+          "img_name": "DSC07957",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 35,
+          "camera_id": 35,
+          "img_name": "DSC07969",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 45,
+          "camera_id": 45,
+          "img_name": "DSC07981",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 56,
+          "camera_id": 56,
+          "img_name": "DSC07993",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 67,
+          "camera_id": 67,
+          "img_name": "DSC08006",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 77,
+          "camera_id": 77,
+          "img_name": "DSC08017",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 88,
+          "camera_id": 88,
+          "img_name": "DSC08030",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 99,
+          "camera_id": 99,
+          "img_name": "DSC08042",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 109,
+          "camera_id": 109,
+          "img_name": "DSC08054",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 120,
+          "camera_id": 120,
+          "img_name": "DSC08066",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 131,
+          "camera_id": 131,
+          "img_name": "DSC08079",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 141,
+          "camera_id": 141,
+          "img_name": "DSC08090",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 152,
+          "camera_id": 152,
+          "img_name": "DSC08103",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 163,
+          "camera_id": 163,
+          "img_name": "DSC08115",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 173,
+          "camera_id": 173,
+          "img_name": "DSC08127",
+          "native_width": 5187,
+          "native_height": 3361
+        },
+        {
+          "index": 184,
+          "camera_id": 184,
+          "img_name": "DSC08139",
+          "native_width": 5187,
+          "native_height": 3361
+        }
+      ]
+    },
+    {
+      "name": "stump",
+      "camera_count": 125,
+      "official_test_count": 16,
+      "test_views": [
+        {
+          "index": 0,
+          "camera_id": 0,
+          "img_name": "_DSC9213",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 1,
+          "camera_id": 1,
+          "img_name": "_DSC9221",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 2,
+          "camera_id": 2,
+          "img_name": "_DSC9229",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 3,
+          "camera_id": 3,
+          "img_name": "_DSC9237",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 4,
+          "camera_id": 4,
+          "img_name": "_DSC9245",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 5,
+          "camera_id": 5,
+          "img_name": "_DSC9253",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 6,
+          "camera_id": 6,
+          "img_name": "_DSC9261",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 7,
+          "camera_id": 7,
+          "img_name": "_DSC9269",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 8,
+          "camera_id": 8,
+          "img_name": "_DSC9277",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 9,
+          "camera_id": 9,
+          "img_name": "_DSC9285",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 10,
+          "camera_id": 10,
+          "img_name": "_DSC9293",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 11,
+          "camera_id": 11,
+          "img_name": "_DSC9301",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 12,
+          "camera_id": 12,
+          "img_name": "_DSC9309",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 13,
+          "camera_id": 13,
+          "img_name": "_DSC9318",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 14,
+          "camera_id": 14,
+          "img_name": "_DSC9326",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 15,
+          "camera_id": 15,
+          "img_name": "_DSC9334",
+          "native_width": 4978,
+          "native_height": 3300
+        }
+      ],
+      "calibration_sample": [
+        {
+          "index": 16,
+          "camera_id": 16,
+          "img_name": "_DSC9214",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 23,
+          "camera_id": 23,
+          "img_name": "_DSC9222",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 30,
+          "camera_id": 30,
+          "img_name": "_DSC9230",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 38,
+          "camera_id": 38,
+          "img_name": "_DSC9239",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 45,
+          "camera_id": 45,
+          "img_name": "_DSC9247",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 52,
+          "camera_id": 52,
+          "img_name": "_DSC9255",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 59,
+          "camera_id": 59,
+          "img_name": "_DSC9263",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 66,
+          "camera_id": 66,
+          "img_name": "_DSC9271",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 74,
+          "camera_id": 74,
+          "img_name": "_DSC9280",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 81,
+          "camera_id": 81,
+          "img_name": "_DSC9288",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 88,
+          "camera_id": 88,
+          "img_name": "_DSC9296",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 95,
+          "camera_id": 95,
+          "img_name": "_DSC9304",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 102,
+          "camera_id": 102,
+          "img_name": "_DSC9312",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 110,
+          "camera_id": 110,
+          "img_name": "_DSC9322",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 117,
+          "camera_id": 117,
+          "img_name": "_DSC9330",
+          "native_width": 4978,
+          "native_height": 3300
+        },
+        {
+          "index": 124,
+          "camera_id": 124,
+          "img_name": "_DSC9338",
+          "native_width": 4978,
+          "native_height": 3300
+        }
+      ]
+    },
+    {
+      "name": "treehill",
+      "camera_count": 141,
+      "official_test_count": 18,
+      "test_views": [
+        {
+          "index": 0,
+          "camera_id": 0,
+          "img_name": "_DSC8874",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 1,
+          "camera_id": 1,
+          "img_name": "_DSC8882",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 2,
+          "camera_id": 2,
+          "img_name": "_DSC8890",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 3,
+          "camera_id": 3,
+          "img_name": "_DSC8898",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 4,
+          "camera_id": 4,
+          "img_name": "_DSC8906",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 5,
+          "camera_id": 5,
+          "img_name": "_DSC8914",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 6,
+          "camera_id": 6,
+          "img_name": "_DSC8922",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 7,
+          "camera_id": 7,
+          "img_name": "_DSC8930",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 8,
+          "camera_id": 8,
+          "img_name": "_DSC8938",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 9,
+          "camera_id": 9,
+          "img_name": "_DSC8946",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 10,
+          "camera_id": 10,
+          "img_name": "_DSC8954",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 11,
+          "camera_id": 11,
+          "img_name": "_DSC8962",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 12,
+          "camera_id": 12,
+          "img_name": "_DSC8970",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 13,
+          "camera_id": 13,
+          "img_name": "_DSC8978",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 14,
+          "camera_id": 14,
+          "img_name": "_DSC8986",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 15,
+          "camera_id": 15,
+          "img_name": "_DSC8994",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 16,
+          "camera_id": 16,
+          "img_name": "_DSC9002",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 17,
+          "camera_id": 17,
+          "img_name": "_DSC9010",
+          "native_width": 5068,
+          "native_height": 3326
+        }
+      ],
+      "calibration_sample": [
+        {
+          "index": 18,
+          "camera_id": 18,
+          "img_name": "_DSC8875",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 26,
+          "camera_id": 26,
+          "img_name": "_DSC8884",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 34,
+          "camera_id": 34,
+          "img_name": "_DSC8893",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 42,
+          "camera_id": 42,
+          "img_name": "_DSC8902",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 51,
+          "camera_id": 51,
+          "img_name": "_DSC8912",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 59,
+          "camera_id": 59,
+          "img_name": "_DSC8921",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 67,
+          "camera_id": 67,
+          "img_name": "_DSC8931",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 75,
+          "camera_id": 75,
+          "img_name": "_DSC8940",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 83,
+          "camera_id": 83,
+          "img_name": "_DSC8949",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 91,
+          "camera_id": 91,
+          "img_name": "_DSC8958",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 99,
+          "camera_id": 99,
+          "img_name": "_DSC8967",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 107,
+          "camera_id": 107,
+          "img_name": "_DSC8976",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 116,
+          "camera_id": 116,
+          "img_name": "_DSC8987",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 124,
+          "camera_id": 124,
+          "img_name": "_DSC8996",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 132,
+          "camera_id": 132,
+          "img_name": "_DSC9005",
+          "native_width": 5068,
+          "native_height": 3326
+        },
+        {
+          "index": 140,
+          "camera_id": 140,
+          "img_name": "_DSC9014",
+          "native_width": 5068,
+          "native_height": 3326
+        }
+      ]
+    },
+    {
+      "name": "flowers",
+      "camera_count": 173,
+      "official_test_count": 22,
+      "test_views": [
+        {
+          "index": 0,
+          "camera_id": 0,
+          "img_name": "_DSC9040",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 1,
+          "camera_id": 1,
+          "img_name": "_DSC9048",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 2,
+          "camera_id": 2,
+          "img_name": "_DSC9056",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 3,
+          "camera_id": 3,
+          "img_name": "_DSC9064",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 4,
+          "camera_id": 4,
+          "img_name": "_DSC9072",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 5,
+          "camera_id": 5,
+          "img_name": "_DSC9080",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 6,
+          "camera_id": 6,
+          "img_name": "_DSC9088",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 7,
+          "camera_id": 7,
+          "img_name": "_DSC9096",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 8,
+          "camera_id": 8,
+          "img_name": "_DSC9104",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 9,
+          "camera_id": 9,
+          "img_name": "_DSC9112",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 10,
+          "camera_id": 10,
+          "img_name": "_DSC9120",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 11,
+          "camera_id": 11,
+          "img_name": "_DSC9128",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 12,
+          "camera_id": 12,
+          "img_name": "_DSC9136",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 13,
+          "camera_id": 13,
+          "img_name": "_DSC9144",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 14,
+          "camera_id": 14,
+          "img_name": "_DSC9152",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 15,
+          "camera_id": 15,
+          "img_name": "_DSC9160",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 16,
+          "camera_id": 16,
+          "img_name": "_DSC9168",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 17,
+          "camera_id": 17,
+          "img_name": "_DSC9176",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 18,
+          "camera_id": 18,
+          "img_name": "_DSC9184",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 19,
+          "camera_id": 19,
+          "img_name": "_DSC9192",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 20,
+          "camera_id": 20,
+          "img_name": "_DSC9200",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 21,
+          "camera_id": 21,
+          "img_name": "_DSC9208",
+          "native_width": 5025,
+          "native_height": 3312
+        }
+      ],
+      "calibration_sample": [
+        {
+          "index": 22,
+          "camera_id": 22,
+          "img_name": "_DSC9041",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 32,
+          "camera_id": 32,
+          "img_name": "_DSC9052",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 42,
+          "camera_id": 42,
+          "img_name": "_DSC9063",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 52,
+          "camera_id": 52,
+          "img_name": "_DSC9075",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 62,
+          "camera_id": 62,
+          "img_name": "_DSC9086",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 72,
+          "camera_id": 72,
+          "img_name": "_DSC9098",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 82,
+          "camera_id": 82,
+          "img_name": "_DSC9109",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 92,
+          "camera_id": 92,
+          "img_name": "_DSC9121",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 102,
+          "camera_id": 102,
+          "img_name": "_DSC9132",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 112,
+          "camera_id": 112,
+          "img_name": "_DSC9143",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 122,
+          "camera_id": 122,
+          "img_name": "_DSC9155",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 132,
+          "camera_id": 132,
+          "img_name": "_DSC9166",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 142,
+          "camera_id": 142,
+          "img_name": "_DSC9178",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 152,
+          "camera_id": 152,
+          "img_name": "_DSC9189",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 162,
+          "camera_id": 162,
+          "img_name": "_DSC9201",
+          "native_width": 5025,
+          "native_height": 3312
+        },
+        {
+          "index": 172,
+          "camera_id": 172,
+          "img_name": "_DSC9212",
+          "native_width": 5025,
+          "native_height": 3312
+        }
+      ]
+    },
+    {
+      "name": "drjohnson",
+      "camera_count": 263,
+      "official_test_count": 33,
+      "test_views": [
+        {
+          "index": 0,
+          "camera_id": 0,
+          "img_name": "IMG_6292",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 1,
+          "camera_id": 1,
+          "img_name": "IMG_6301",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 2,
+          "camera_id": 2,
+          "img_name": "IMG_6313",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 3,
+          "camera_id": 3,
+          "img_name": "IMG_6322",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 4,
+          "camera_id": 4,
+          "img_name": "IMG_6332",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 5,
+          "camera_id": 5,
+          "img_name": "IMG_6340",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 6,
+          "camera_id": 6,
+          "img_name": "IMG_6349",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 7,
+          "camera_id": 7,
+          "img_name": "IMG_6358",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 8,
+          "camera_id": 8,
+          "img_name": "IMG_6366",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 9,
+          "camera_id": 9,
+          "img_name": "IMG_6374",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 10,
+          "camera_id": 10,
+          "img_name": "IMG_6382",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 11,
+          "camera_id": 11,
+          "img_name": "IMG_6392",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 12,
+          "camera_id": 12,
+          "img_name": "IMG_6401",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 13,
+          "camera_id": 13,
+          "img_name": "IMG_6410",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 14,
+          "camera_id": 14,
+          "img_name": "IMG_6421",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 15,
+          "camera_id": 15,
+          "img_name": "IMG_6434",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 16,
+          "camera_id": 16,
+          "img_name": "IMG_6442",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 17,
+          "camera_id": 17,
+          "img_name": "IMG_6450",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 18,
+          "camera_id": 18,
+          "img_name": "IMG_6459",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 19,
+          "camera_id": 19,
+          "img_name": "IMG_6471",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 20,
+          "camera_id": 20,
+          "img_name": "IMG_6483",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 21,
+          "camera_id": 21,
+          "img_name": "IMG_6491",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 22,
+          "camera_id": 22,
+          "img_name": "IMG_6500",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 23,
+          "camera_id": 23,
+          "img_name": "IMG_6508",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 24,
+          "camera_id": 24,
+          "img_name": "IMG_6516",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 25,
+          "camera_id": 25,
+          "img_name": "IMG_6525",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 26,
+          "camera_id": 26,
+          "img_name": "IMG_6534",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 27,
+          "camera_id": 27,
+          "img_name": "IMG_6543",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 28,
+          "camera_id": 28,
+          "img_name": "IMG_6552",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 29,
+          "camera_id": 29,
+          "img_name": "IMG_6560",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 30,
+          "camera_id": 30,
+          "img_name": "IMG_6569",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 31,
+          "camera_id": 31,
+          "img_name": "IMG_6578",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 32,
+          "camera_id": 32,
+          "img_name": "IMG_6589",
+          "native_width": 1332,
+          "native_height": 876
+        }
+      ],
+      "calibration_sample": [
+        {
+          "index": 33,
+          "camera_id": 33,
+          "img_name": "IMG_6293",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 48,
+          "camera_id": 48,
+          "img_name": "IMG_6315",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 64,
+          "camera_id": 64,
+          "img_name": "IMG_6336",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 79,
+          "camera_id": 79,
+          "img_name": "IMG_6355",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 94,
+          "camera_id": 94,
+          "img_name": "IMG_6372",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 109,
+          "camera_id": 109,
+          "img_name": "IMG_6390",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 125,
+          "camera_id": 125,
+          "img_name": "IMG_6412",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 140,
+          "camera_id": 140,
+          "img_name": "IMG_6437",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 155,
+          "camera_id": 155,
+          "img_name": "IMG_6454",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 170,
+          "camera_id": 170,
+          "img_name": "IMG_6479",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 186,
+          "camera_id": 186,
+          "img_name": "IMG_6499",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 201,
+          "camera_id": 201,
+          "img_name": "IMG_6517",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 216,
+          "camera_id": 216,
+          "img_name": "IMG_6536",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 231,
+          "camera_id": 231,
+          "img_name": "IMG_6555",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 247,
+          "camera_id": 247,
+          "img_name": "IMG_6575",
+          "native_width": 1332,
+          "native_height": 876
+        },
+        {
+          "index": 262,
+          "camera_id": 262,
+          "img_name": "IMG_6598",
+          "native_width": 1332,
+          "native_height": 876
+        }
+      ]
+    }
+  ]
+}

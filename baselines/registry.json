@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "methods": [
+    {
+      "id": "fp32_reference",
+      "name": "原始 FP32 参考",
+      "role": "reference",
+      "source_id": "frozen_fp32",
+      "implementation_state": "implemented",
+      "required_for_main": true,
+      "reference_path": "baselines/orin/runner.py",
+      "execution_entry": "orin/runner.py",
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "gcc",
+      "name": "GCC",
+      "role": "architecture",
+      "source_id": "gcc",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "pending",
+      "numeric_profiles": [
+        "published",
+        "common_fp32"
+      ],
+      "paper_url": "https://arxiv.org/abs/2507.15300",
+      "comparison_role": "required_prior_architecture"
+    },
+    {
+      "id": "degs",
+      "name": "DeGS",
+      "role": "architecture",
+      "source_id": "degs",
+      "implementation_state": "implemented",
+      "required_for_main": true,
+      "reference_path": "third_party/DeGS",
+      "execution_entry": "third_party/DeGS/tools/run.py",
+      "source_checkout_required_for_main": false,
+      "frozen_result_path": "data/baselines/degs/per_scene.csv",
+      "calibration_state": "calibrated",
+      "numeric_profiles": [
+        "published",
+        "common_fp32"
+      ],
+      "paper_url": "https://arxiv.org/abs/2608.02099",
+      "comparison_role": "primary_challenge_baseline"
+    },
+    {
+      "id": "degs_pledge_policy",
+      "name": "DeGS + PLEDGE 静态策略适配",
+      "role": "precision",
+      "source_id": "degs",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ],
+      "paper_url": "https://arxiv.org/abs/2610.17605"
+    },
+    {
+      "id": "degs_camera_precision",
+      "name": "DeGS + 相机感知精度",
+      "role": "precision",
+      "source_id": "degs",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "layered_static",
+      "name": "相同分层格式 + 静态层数",
+      "role": "format_control",
+      "source_id": "bitgs_design",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "progressive_sync",
+      "name": "相同分层格式 + 同步单层渐进",
+      "role": "precision_control",
+      "source_id": "bitgs_design",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "bitgs_no_cam",
+      "name": "BitGS 关闭 RF-CAM",
+      "role": "ablation",
+      "source_id": "bitgs_design",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "bitgs_no_merge",
+      "name": "BitGS 关闭专用请求/突发合并",
+      "role": "ablation",
+      "source_id": "bitgs_design",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "bitgs_no_cpc",
+      "name": "BitGS 对角停止，关闭 CPC",
+      "role": "ablation",
+      "source_id": "bitgs_design",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "degs_reorg_bit_backend",
+      "name": "DeGS 式任务重组 + 相同位级后端",
+      "role": "mechanism_control",
+      "source_id": "degs",
+      "implementation_state": "planned",
+      "required_for_main": true,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "not_applicable",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "bitgs",
+      "name": "BitGS",
+      "role": "proposed",
+      "source_id": "bitgs_design",
+      "implementation_state": "implemented",
+      "required_for_main": true,
+      "reference_path": ".",
+      "execution_entry": "bitgs-evaluate",
+      "calibration_state": "calibrated_at_run_time",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
+      "id": "gscore",
+      "name": "GSCore",
+      "role": "architecture",
+      "source_id": "gscore",
+      "implementation_state": "planned",
+      "required_for_main": false,
+      "reference_path": null,
+      "execution_entry": null,
+      "calibration_state": "pending",
+      "numeric_profiles": [
+        "common_fp32"
+      ],
+      "paper_url": "https://doi.org/10.1145/3620666.3651385"
+    }
+  ],
+  "status_vocabulary": [
+    "planned",
+    "reference_available",
+    "implemented",
+    "calibrated"
+  ],
+  "static_quantization_policy": "Declare author codec, policy adaptation, and opportunity proxy separately."
+}

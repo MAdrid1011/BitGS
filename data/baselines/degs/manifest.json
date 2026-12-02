@@ -1,0 +1,115 @@
+{
+  "calibration": {
+    "anchors": [
+      {
+        "median_gaussians": 3405153.0,
+        "median_pixels": 1166832.0,
+        "median_tile32_intersections": 670283.0,
+        "scene": "drjohnson",
+        "target_fps": 152.326556960419
+      },
+      {
+        "median_gaussians": 6131954.0,
+        "median_pixels": 1016814.0,
+        "median_tile32_intersections": 2185789.0,
+        "scene": "bicycle",
+        "target_fps": 94.17312997533246
+      },
+      {
+        "median_gaussians": 5834784.0,
+        "median_pixels": 1089480.0,
+        "median_tile32_intersections": 2662418.5,
+        "scene": "garden",
+        "target_fps": 86.03018128289253
+      }
+    ],
+    "blending_pe_utilization": 0.85,
+    "blending_utilization_evidence": "Approximate DeGS-64 1080p point in Figure 12; exposed for sensitivity analysis.",
+    "calibration_metric": "raw end-to-end steady-state throughput",
+    "evidence_class": "calibrated",
+    "front_end_equivalent_bytes": {
+      "per_gaussian": 109.79103244034049,
+      "per_pixel": 596.6953758822409,
+      "per_tile_intersection": 409.3515971822801
+    },
+    "id": "degs64_figure11_calibrated",
+    "input_sha256": {
+      "anchors": "336f5b48b29bfc589185fd3915f5f1087fc81e275cb32432f8ef81ec739f827c",
+      "published_config": "d33e94cb9bf2c61578483f8f61b80a4ed8b70dc7dd3ab6fdc3488545075acd3f",
+      "trace": "b71c86150ed52772053e9709e327ae852622882717941aac67f6519295a3a1b1"
+    },
+    "interpretation": "The three positive coefficients close the three overlapping Figure 11 scene medians exactly. They aggregate undisclosed projection, sorting, buffer, and DRAM timing and are not claimed as paper-published record widths.",
+    "schema_version": 1
+  },
+  "cross_scene_throughput_speedup_geomean": 2.833531649828246,
+  "elapsed_seconds": 0.006702343001961708,
+  "hardware_modules": [
+    "projection_sorting_frontend",
+    "dram_interface",
+    "onchip_buffer_hierarchy",
+    "span_engine",
+    "packing_scheduler",
+    "blending_array"
+  ],
+  "input_sha256": {
+    "calibration": "cffc32cb32b30fee64469c519054bcf203f81354fe280a6c06933ff758994e4d",
+    "config": "d33e94cb9bf2c61578483f8f61b80a4ed8b70dc7dd3ab6fdc3488545075acd3f",
+    "orin": "6b4b57c5ed412d008dd40fbd911144b19333a0b7560b022ee9f45259192e90fe",
+    "trace": "b71c86150ed52772053e9709e327ae852622882717941aac67f6519295a3a1b1"
+  },
+  "method": "trace-driven modular DeGS hardware cycle simulation",
+  "metric_warning": "DeGS steady-state FPS divided by reciprocal Orin latency is a throughput bridge; it is not a matched single-frame latency measurement.",
+  "published_config": {
+    "area_mm2": 2.72,
+    "buffers": {
+      "feature_kb": 8,
+      "gaussian_kb": 72,
+      "packing_kb": 32,
+      "pixel_kb": 16,
+      "span_kb": 2
+    },
+    "clock_hz": 1000000000,
+    "compute": {
+      "blending_pes": 64,
+      "gaussian_slicing_units": 2,
+      "issue_banks": 8,
+      "projection_units": 4,
+      "sorting_units": 4,
+      "span_units": 8
+    },
+    "dram": {
+      "bus_width_bits": 256,
+      "peak_bandwidth_bytes_s": 204800000000,
+      "transfer_rate_mt_s": 6400,
+      "type": "LPDDR5"
+    },
+    "evidence_class": "published",
+    "id": "degs64_published_lpddr5_204p8",
+    "peak_tops": 0.5,
+    "power_w": 1.01,
+    "rendering": {
+      "alpha_threshold": 0.00392156862745098,
+      "training_iterations": 30000,
+      "transmittance_threshold": 0.0001
+    },
+    "scheduling": {
+      "conflict_reuse_cycles": 4,
+      "segment_width": 16,
+      "tile_height": 32,
+      "tile_width": 32
+    },
+    "schema_version": 1,
+    "source": "https://arxiv.org/abs/2608.02099",
+    "technology_nm": 28,
+    "total_sram_bytes_label": "130 KB",
+    "unpublished_timing_fields": [
+      "projection_and_sorting_initiation_intervals",
+      "gaussian_and_span_record_widths",
+      "dram_transaction_timing_and_efficiency",
+      "packing_unit_packet_rate",
+      "per_scene_raw_single_frame_latency"
+    ]
+  },
+  "schema_version": 1,
+  "views": 138
+}

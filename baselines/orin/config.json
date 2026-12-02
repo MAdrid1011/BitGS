@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "id": "orin_authoritative_fp32_native_v1",
+  "device": "NVIDIA Jetson AGX Orin Developer Kit 64GB",
+  "required_compute_capability": [8, 7],
+  "required_power_mode": "MAXN",
+  "clock_policy": "unlocked; record GPU frequency and thermal state for every view because root clock locking is unavailable",
+  "renderer": {
+    "implementation": "stock gsplat dense forward renderer",
+    "numeric_format": "FP32",
+    "packed": false,
+    "tile_size": 16,
+    "sh_degree": 3,
+    "rasterize_mode": "classic",
+    "camera_model": "pinhole",
+    "radius_clip": 0.0,
+    "eps2d": 0.3
+  },
+  "timing": {
+    "method": "CUDA events around one complete rasterization call",
+    "warmup_frames_per_view": 5,
+    "measured_frames_per_view": 15,
+    "statistic": "median of per-view samples; scene result is median of official test-view medians"
+  },
+  "stability": {
+    "maximum_sample_cv": 0.1,
+    "maximum_measurement_attempts_per_view": 3,
+    "policy": "repeat the entire warmup and measurement sequence; fail if no attempt satisfies the CV bound"
+  },
+  "workload": {
+    "manifest": "datasets/manifest.json",
+    "suite": "official_test",
+    "views": 138,
+    "native_gt_resolution": true
+  }
+}

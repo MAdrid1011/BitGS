@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "split_schema_version": 2,
+  "gt_manifest_sha256": "89c1a88eff77a286f38dc77ee0ba047d96d803e6f7c3d4f23cfe148c3a20e818",
+  "protocol": "Per-view arithmetic mean on the official held-out split. Renders are rounded to 8-bit as in the official PNG evaluation path. SSIM uses an 11x11 sigma=1.5 valid Gaussian window. LPIPS uses v0.1 VGG with normalize=True.",
+  "lpips_version": "0.1.4",
+  "torchvision_version": "0.29.0+cu130",
+  "vgg16_weights_sha256": "397923af8e79cdbb6a7127f12361acd7a2f83e06b05044ddf496e83de57a5bf0",
+  "lpips_linear_weights_sha256": "a78928a0af1e5f0fcb1f3b9e8f8c3a2a5a3de244d830ad5c1feddc79b8432868",
+  "views": 138
+}

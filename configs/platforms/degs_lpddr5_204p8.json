@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "id": "degs_lpddr5_204p8",
+  "status": "timing_incomplete",
+  "source_id": "degs",
+  "clock_hz": 1000000000,
+  "technology_nm": 28,
+  "dram": {
+    "type": "LPDDR5-6400",
+    "transfer_rate_mt_s": 6400,
+    "aggregate_bus_width_bits": 256,
+    "peak_bandwidth_gb_s": 204.8,
+    "burst_bytes": null,
+    "read_latency_cycles": null,
+    "write_latency_cycles": null,
+    "channels": null,
+    "max_outstanding_reads": null,
+    "address_mapping": null
+  },
+  "resources": {
+    "published_sram_label": "130 KB",
+    "matched_sram_budget_bytes": null,
+    "sram_bank_ports": null
+  },
+  "unresolved_fields": [
+    "dram.burst_bytes",
+    "dram.read_latency_cycles",
+    "dram.write_latency_cycles",
+    "dram.channels",
+    "dram.max_outstanding_reads",
+    "dram.address_mapping",
+    "resources.matched_sram_budget_bytes",
+    "resources.sram_bank_ports"
+  ]
+}

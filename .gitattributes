@@ -1,0 +1,6 @@
+*.csv binary
+*.cpp whitespace=-blank-at-eof
+*.cu whitespace=-blank-at-eof
+*.json whitespace=-blank-at-eof
+*.py whitespace=-blank-at-eof
+*.toml whitespace=-blank-at-eof

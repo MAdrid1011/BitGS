@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "common_fp32_native",
+  "status": "numeric_contract_pending",
+  "reference_method_id": "fp32_reference",
+  "camera_model": "pinhole",
+  "render_mode": "RGB",
+  "rasterize_mode": "classic",
+  "scalar_format": "binary32",
+  "color_update": "fused_multiply_add",
+  "rounding_mode": "roundTiesToEven",
+  "tile_width": 16,
+  "tile_height": 16,
+  "sh_degree": 3,
+  "near_plane": 0.01,
+  "far_plane": 10000000000.0,
+  "eps2d": 0.3,
+  "radius_clip": 0.0,
+  "background_rgb": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "alpha_max": 0.99,
+  "alpha_threshold": 0.00392156862745098,
+  "transmittance_threshold": 0.0001,
+  "termination_comparison": "next_T <= threshold",
+  "terminating_contribution": "excluded",
+  "depth_tie_break": "original_gaussian_id",
+  "unresolved_fields": [
+    "stagewise_fma_sequence",
+    "exp_implementation",
+    "subnormal_policy",
+    "conservative_interval_rounding",
+    "full_layer_reconstruction_contract"
+  ]
+}

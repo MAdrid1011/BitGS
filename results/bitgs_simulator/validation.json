@@ -1,0 +1,14 @@
+{
+  "asic_complete_monotonic": true,
+  "codec_max_abs_residual": 3.814697265625e-06,
+  "codec_mean_abs_residual": 1.0389636599938967e-06,
+  "coordinated_mean_blocks": 24.260660807291664,
+  "coordinated_mean_refinement_layers": 3.99560546875,
+  "diagonal_bitwise_checksum": 8171296110264,
+  "diagonal_mean_blocks": 24.265055338541664,
+  "dynamic_feature_hits": 60,
+  "dynamic_feature_misses": 16,
+  "dynamic_layer_reads": 256,
+  "dynamic_load_requests": 76,
+  "views": 138
+}

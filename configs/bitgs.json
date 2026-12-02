@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "id": "bitgs_paper",
+  "status": "microarchitecture_incomplete",
+  "group_size": 16,
+  "initial_residual_bits": 8,
+  "refinement_bits": 4,
+  "refinement_layers": 4,
+  "shared_exponent_bits": 8,
+  "domains": {
+    "position": "original",
+    "sh": "original",
+    "scale": "log_scale",
+    "opacity": "logit",
+    "rotation": "group_rotation_tangent"
+  },
+  "ppu": {
+    "coarse_lanes": 16,
+    "refinement_lanes": 16,
+    "coarse_cycles_per_batch": 28,
+    "position_refinement_cycles_per_batch": 8,
+    "shape_refinement_cycles_per_batch": 11,
+    "combined_refinement_cycles_per_batch": 14,
+    "ready_queue_entries_per_type": 32,
+    "projection_state_banks": 16,
+    "max_tasks_in_flight_per_gaussian": 1,
+    "coarse_unit_can_execute_refinement": true
+  },
+  "qisu": {
+    "heap_entries": 256,
+    "heap_record_bits": 96,
+    "heap_banks": 2,
+    "root_register_entries": 3,
+    "ordered_fifo_entries": 32,
+    "ordered_fifo_record_bits": 64
+  },
+  "dblu": {
+    "rf_cam_entries": 32,
+    "rf_cam_entry_bits": 32,
+    "rrm_entries": 32,
+    "burst_assembly_entries": 32,
+    "rf_cam_replacement": "clock",
+    "rf_cam_feature_bits": 16
+  },
+  "cbru": {
+    "pixel_state_buffers": 2,
+    "pixels_per_buffer": 256,
+    "pixel_state_bits": 128,
+    "pixel_state_banks_per_buffer": 8,
+    "gcu_lanes": 6,
+    "pixels_per_gcu_lane": 4,
+    "color_register_entries": 32,
+    "dppa_contexts": 32,
+    "significand_bits": 24,
+    "digit_bits": 4,
+    "digits_per_operand": 6,
+    "multiplier_groups": 6,
+    "multipliers_per_group": 3,
+    "dppa_instances": 46,
+    "reconfigurable_dppa_instances": 18,
+    "dedicated_4bit_multipliers": 828,
+    "borrowed_4bit_multiplier_lanes": 324,
+    "carry_save_window_bits": 48,
+    "remaining_diagonal_entries": 11,
+    "max_digit_combinations_per_context_per_cycle": 1,
+    "cpc_scheduling": "round_robin"
+  },
+  "unresolved_fields": [
+    "all_functional_unit_latencies_and_initiation_intervals",
+    "projection_state_capacity_and_ports",
+    "group_buffer_capacity_and_ports",
+    "compact_record_layout_and_capacity",
+    "refinement_layer_buffer_capacity_and_ports",
+    "cam_and_merge_lookup_latency",
+    "attribute_stream_definition",
+    "global_active_gaussian_admission_limit",
+    "accumulator_feedback_latency",
+    "rounding_check_bandwidth_and_latency",
+    "full_precision_fallback_encoding"
+  ]
+}

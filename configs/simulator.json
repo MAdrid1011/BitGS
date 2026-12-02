@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "workload": {
+    "target_average_mantissa_bits": 23,
+    "color_channels": 3,
+    "stage_views": "data/traces/stage_views.csv",
+    "logical_views": "data/traces/logical_traffic_views.csv",
+    "progressive_views": "data/traces/complete_traffic_model_views.csv",
+    "static_quality_views": "data/traces/complete_static_sweep.csv",
+    "progressive_quality_views": "data/traces/complete_progressive_oracle.csv",
+    "quality_report": "results/bitgs_simulator/quality.json",
+    "precision_views": "data/traces/blend_precision_views.csv",
+    "precision_histograms": "data/traces/blend_precision_histogram_views.csv",
+    "precision_block_pairs": "data/traces/blend_precision_block_pairs_views.csv"
+  },
+  "layered_representation": {
+    "group_size": 16,
+    "initial_bits": 8,
+    "refinement_bits": 4,
+    "refinement_layers": 4,
+    "shared_base_bits": 32,
+    "shared_exponent_bits": 8
+  },
+  "dynamic_traffic": {
+    "reference_scalar_bits": 32,
+    "baseline_radix_key_bytes": 8,
+    "baseline_radix_value_bytes": 4,
+    "qisu_heap_record_bits": 96,
+    "qisu_ordered_record_bits": 64,
+    "qisu_stream_passes": 2,
+    "count_scan_bytes_per_gaussian": 12,
+    "intersection_prefix_bytes_per_visible_gaussian": 8,
+    "validity_mask_bytes_per_gaussian": 10
+  },
+  "cuda_replay": {
+    "memory_window_bytes": 134217728,
+    "maximum_product_events": 1048576,
+    "warmup_iterations": 3,
+    "timed_iterations": 7,
+    "minimum_timed_duration_ms": 2.0,
+    "threads_per_block": 256,
+    "maximum_cuda_blocks": 4096
+  },
+  "contracts": {
+    "traffic_source": "measured_full_view_progressive_model_at_23_mantissa_bits",
+    "dynamic_traffic_transform": "replace_full_precision_live_attributes_with_group_layer_bits_and_replace_radix_auxiliary_streams_with_fused_compaction_and_qisu_records",
+    "product_source": "measured_sampled_fp32_blending_updates_scaled_by_full_view_hits",
+    "partial_product_schedule": "standalone_msb_first_diagonal_cover_and_coordinated_prefix_replay_from_measured_operand_block_pairs",
+    "coordinated_early_stop": "stage4_quality_selected_first_precision_range_with_stage5_per_diagonal_load_cancellation",
+    "gpu_time_composition": "measured_cuda_service_rates_plus_measured_fixed_stage_time",
+    "asic_time_composition": "cycle_level_stage_service_max_for_throughput_and_sum_for_latency"
+  }
+}
+

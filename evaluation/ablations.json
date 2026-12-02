@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "base_variants": {
+    "gpu": "gpu_base",
+    "asic": "asic_base"
+  },
+  "variants": [
+    {"id": "gpu_base", "backend": "gpu", "dynamic_loading": false, "bit_rendering": false, "role": "software_control"},
+    {"id": "asic_base", "backend": "asic", "dynamic_loading": false, "bit_rendering": false, "role": "hardware_control"},
+    {"id": "gpu_dynamic_loading", "backend": "gpu", "dynamic_loading": true, "bit_rendering": false, "role": "technique_1"},
+    {"id": "asic_dynamic_loading", "backend": "asic", "dynamic_loading": true, "bit_rendering": false, "role": "technique_1"},
+    {"id": "gpu_bit_rendering", "backend": "gpu", "dynamic_loading": false, "bit_rendering": true, "role": "technique_2"},
+    {"id": "asic_bit_rendering", "backend": "asic", "dynamic_loading": false, "bit_rendering": true, "role": "technique_2"},
+    {"id": "gpu_bitgs", "backend": "gpu", "dynamic_loading": true, "bit_rendering": true, "role": "complete"},
+    {"id": "asic_bitgs", "backend": "asic", "dynamic_loading": true, "bit_rendering": true, "role": "complete"}
+  ],
+  "required_monotonic_relations": [
+    ["gpu_dynamic_loading", "gpu_base"],
+    ["gpu_bit_rendering", "gpu_base"],
+    ["gpu_bitgs", "gpu_dynamic_loading"],
+    ["gpu_bitgs", "gpu_bit_rendering"],
+    ["asic_dynamic_loading", "asic_base"],
+    ["asic_bit_rendering", "asic_base"],
+    ["asic_bitgs", "asic_dynamic_loading"],
+    ["asic_bitgs", "asic_bit_rendering"]
+  ]
+}
+

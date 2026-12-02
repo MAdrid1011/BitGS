@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "id": "gcc_lpddr4_51p2",
+  "status": "timing_incomplete",
+  "source_id": "gcc",
+  "clock_hz": 1000000000,
+  "technology_nm": 28,
+  "dram": {
+    "type": "LPDDR4-3200",
+    "transfer_rate_mt_s": 3200,
+    "aggregate_bus_width_bits": 128,
+    "peak_bandwidth_gb_s": 51.2,
+    "burst_bytes": null,
+    "read_latency_cycles": null,
+    "write_latency_cycles": null,
+    "channels": null,
+    "max_outstanding_reads": null,
+    "address_mapping": null
+  },
+  "resources": {
+    "published_sram_label": "190 KB",
+    "matched_sram_budget_bytes": null,
+    "sram_bank_ports": null
+  },
+  "unresolved_fields": [
+    "dram.burst_bytes",
+    "dram.read_latency_cycles",
+    "dram.write_latency_cycles",
+    "dram.channels",
+    "dram.max_outstanding_reads",
+    "dram.address_mapping",
+    "resources.matched_sram_budget_bytes",
+    "resources.sram_bank_ports"
+  ]
+}

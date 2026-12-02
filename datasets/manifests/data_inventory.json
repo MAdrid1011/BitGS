@@ -1,0 +1,79 @@
+{
+  "checked_at_utc": "2026-11-10T07:02:42.711744+00:00",
+  "scenes": [
+    {
+      "name": "bicycle",
+      "dataset": "Mip-NeRF 360",
+      "ready": true,
+      "gaussians": 6131954,
+      "camera_count": 194,
+      "ply_bytes": 1520726124,
+      "camera_bytes": 77427,
+      "fp32_sh_bytes": 1177335168,
+      "relative_directory": "data/bicycle",
+      "sha256": "64d357cb25bd85f710f8551a18d830f8497277fbd8c5805adfd72ffe9ca78227"
+    },
+    {
+      "name": "garden",
+      "dataset": "Mip-NeRF 360",
+      "ready": true,
+      "gaussians": 5834784,
+      "camera_count": 185,
+      "ply_bytes": 1447027964,
+      "camera_bytes": 73600,
+      "fp32_sh_bytes": 1120278528,
+      "relative_directory": "data/garden",
+      "sha256": "16701d5e0630dfaca74f8794ed7ce2aa23fa922f87dc09a7e37484e8d3f82d5a"
+    },
+    {
+      "name": "stump",
+      "dataset": "Mip-NeRF 360",
+      "ready": true,
+      "gaussians": 4961797,
+      "camera_count": 125,
+      "ply_bytes": 1230527188,
+      "camera_bytes": 49776,
+      "fp32_sh_bytes": 952665024,
+      "relative_directory": "data/stump",
+      "sha256": "e9186b7ab8764680d88fee193efda0a1db437c5ebe437a889284d3163c2f8389"
+    },
+    {
+      "name": "treehill",
+      "dataset": "Mip-NeRF 360",
+      "ready": true,
+      "gaussians": 3783761,
+      "camera_count": 141,
+      "ply_bytes": 938374260,
+      "camera_bytes": 56201,
+      "fp32_sh_bytes": 726482112,
+      "relative_directory": "data/treehill",
+      "sha256": "9ee08b775582f627b37e67fb16491d50cc66537935d9d8326cf6ba5af3e533ad"
+    },
+    {
+      "name": "flowers",
+      "dataset": "Mip-NeRF 360",
+      "ready": true,
+      "gaussians": 3636448,
+      "camera_count": 173,
+      "ply_bytes": 901840636,
+      "camera_bytes": 69212,
+      "fp32_sh_bytes": 698198016,
+      "relative_directory": "data/flowers",
+      "sha256": "f2f060ef6d99644f5822aae68f7787c1ec5cfa1a8a7af430adab6b6bfce5cd0c"
+    },
+    {
+      "name": "drjohnson",
+      "dataset": "Deep Blending",
+      "ready": true,
+      "gaussians": 3405153,
+      "camera_count": 263,
+      "ply_bytes": 844479476,
+      "camera_bytes": 105635,
+      "fp32_sh_bytes": 653789376,
+      "relative_directory": "data/drjohnson",
+      "sha256": "93b443fdebae902c7eee96a3f34f44539c1fbac94f87f48bde8c0e8bca8ac1e6"
+    }
+  ],
+  "total_ready": 6,
+  "total_model_and_camera_bytes": 6883407499
+}
