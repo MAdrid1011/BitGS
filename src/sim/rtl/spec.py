@@ -56,6 +56,7 @@ class CbruSpec:
     gcu_lanes: int
     pixels_per_gcu_lane: int
     contexts: int
+    dppa_contexts: int
     color_channels: int
     significand_bits: int
     digit_bits: int

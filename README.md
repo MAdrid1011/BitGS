@@ -47,14 +47,14 @@ PYTHONPATH=src python3.12 -c 'from sim.evaluate import evaluate; print(evaluate(
 
 ## 数据与基线
 
-性能评估使用 `data/` 中校验和固定的逐视角 trace、质量参考和 DeGS 结果，因此克隆仓库后即可运行 ASIC 消融。完整质量评估所需的模型和 GT 图像不进入 Git，由以下命令按 ZIP 成员范围下载至忽略的 `datasets/cache/`：
+性能评估使用 `data/` 中校验和固定的逐视角 trace、质量参考和 DeGS 论文结果，因此克隆仓库后即可运行 ASIC 消融。完整质量评估所需的模型和 GT 图像不进入 Git，由以下命令按 ZIP 成员范围下载至忽略的 `datasets/cache/`：
 
 ```bash
 make prepare-data
 make verify-data
 ```
 
-主评估不读取 DeGS 源码。后续若需要源码级复现，可将 DeGS 作为可选子模块放入 `third_party/DeGS`，不会改变现有配置和冻结比较结果。
+DeGS 仅作为论文报告基线。仓库不包含 DeGS RTL、源码入口或执行路径，评估器只读取 `data/baselines/degs/` 中固定的逐场景吞吐和物理实现数据。
 
 ## 输出定义
 
@@ -64,11 +64,13 @@ make verify-data
 - `latency_cycles`：四个模块服务周期之和，对应单帧端到端延迟。
 - `*_cycles`：PPU、QISU、DBLU 和 CBRU 的独立模块周期，用于识别瓶颈遮蔽。
 
-逐场景结果同时报告中位稳态 FPS、P95 稳态帧间隔和 P95 单帧端到端延迟。P95 在同一场景的官方测试视图之间计算，表示相机视角引起的工作量尾部，不表示重复运行抖动。
+Stage 1 的属性转化仅在场景装入或模型更新时执行一次，不摊入逐帧指标。逐帧计时从分层属性加载与在线展开开始，到像素写回结束。逐场景结果同时报告中位稳态 FPS、P95 稳态帧间隔和模型已装入后的 P95 单帧端到端延迟。P95 在同一场景的官方测试视图之间计算，表示相机视角引起的工作量尾部，不表示重复运行抖动。
 
 `evaluation/targets.json` 直接引用冻结的 Orin 和 DeGS 逐场景结果，将完整 BitGS 的目标固定为每个场景达到 `1.8× DeGS`。目标比较采用与基线一致的逐场景中位帧间隔和跨场景几何平均，不通过消融结果反向调整硬件资源。
 
 正式 138 视角运行保存在 `results/bitgs_simulator/evaluation.json`，数值验证和质量结果分别保存在 `results/bitgs_simulator/validation.json` 与 `results/bitgs_simulator/quality.json`。当前完整 BitGS 的跨场景结果为 `2.461× DeGS` 和 `6.973× Orin`，六个场景均达到 `1.8× DeGS` 目标。以六场景等权口径计算，完整设计相对仅启用动态加载的版本获得 `1.834×` 中位稳态加速和 `1.829×` P95 稳态帧间隔加速。单独开启跨通道比特级渲染时，中位稳态吞吐为 `1.001×`，原因是 DRAM 服务时间遮蔽了计算缩减；其 P95 单帧端到端延迟为 `1.150×`。
+
+AGX Orin 上的软件数据流结果由 `baselines/orin_bitgs/runner.py` 生成。该路径将逐视角 BitGS 协同读取比例和贡献跳过比例作用于同视角的 Orin 分阶段实测时间，并使用 NCU memory-dependency stall share 区分访存与计算分量，最终归一化到权威 CUDA Event 端到端延迟。全部 138 个视角的冻结结果位于 `results/orin_bitgs_dataflow/`，六场景吞吐加速几何平均为 `1.300×`。
 
 完整分层表示相对同次原生 FP32 渲染的六场景等权平均为 `94.786 dB` PSNR、`0.999999847` SSIM 和 `4.78e-7` LPIPS-VGG。最差测试视图仍达到 `77.133 dB` PSNR 和 `0.9999945` SSIM，全部 138 个视图满足 `evaluation/quality.json` 中的近乎无损约束。成对渲染相对 GT 的等场景平均变化为 `+9.13e-8 dB` PSNR、`-3.90e-8` SSIM 和 `+8.53e-7` LPIPS-VGG；冻结 FP32 指标只用于记录评估环境的协议漂移。
 

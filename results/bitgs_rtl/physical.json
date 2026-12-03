@@ -1,0 +1,327 @@
+{
+  "clock_hz": 1000000000,
+  "comparison": {
+    "area_vs_degs": 1.1034474582433824,
+    "power_vs_degs": 1.1661522277227723
+  },
+  "degs_reference": {
+    "area_mm2": 2.72,
+    "power_mw": 1010.0
+  },
+  "methodology": {
+    "clock_and_interconnect": "included in DC parent blocks; no duplicate top-level charge",
+    "external_lpddr5_phy_in_total": false,
+    "logic": "Synopsys Design Compiler with TSMC 28 nm TT 0.8 V 25 C NLDM",
+    "power": "DC vectorless activity plus CACTI SRAM dynamic/leakage power",
+    "sram": "CACTI macros with synchronous 1R1W replacement boundaries"
+  },
+  "rows": [
+    {
+      "area_mm2": 0.42786751880000007,
+      "area_percent": 14.255706846555197,
+      "component": "PPU",
+      "power_mw": 162.543,
+      "power_percent": 13.800399256673646
+    },
+    {
+      "area_mm2": 0.0720301679,
+      "area_percent": 2.399903971608864,
+      "component": "GTU (16-lane)",
+      "power_mw": 31.05,
+      "power_percent": 2.636240237473879
+    },
+    {
+      "area_mm2": 0.08902832390000001,
+      "area_percent": 2.9662492028328367,
+      "component": "CoPU (16-lane)",
+      "power_mw": 48.525999999999996,
+      "power_percent": 4.1200062403754405
+    },
+    {
+      "area_mm2": 0.0890280719,
+      "area_percent": 2.9662408066869097,
+      "component": "PRU (16-lane)",
+      "power_mw": 49.343999999999994,
+      "power_percent": 4.1894569493691165
+    },
+    {
+      "area_mm2": 0.06935947170000001,
+      "area_percent": 2.310921610409333,
+      "component": "Ready Queues (3\u00d732-entry)",
+      "power_mw": 10.763,
+      "power_percent": 0.913811712590382
+    },
+    {
+      "area_mm2": 0.09843119530000001,
+      "area_percent": 3.279534442549561,
+      "component": "Projection State Access Logic",
+      "power_mw": 19.176,
+      "power_percent": 1.6281012171915974
+    },
+    {
+      "area_mm2": 0.006666030000000045,
+      "area_percent": 0.2220990501379068,
+      "component": "Task Packer",
+      "power_mw": 3.4700000000000273,
+      "power_percent": 0.2946136432861331
+    },
+    {
+      "area_mm2": 0.0033242581,
+      "area_percent": 0.11075776232978816,
+      "component": "Completion Compactor",
+      "power_mw": 0.214,
+      "power_percent": 0.018169256387098553
+    },
+    {
+      "area_mm2": 0.006644736,
+      "area_percent": 0.22138957580706123,
+      "component": "QISU",
+      "power_mw": 3.244,
+      "power_percent": 0.27542555009227904
+    },
+    {
+      "area_mm2": 0.0007990919999999999,
+      "area_percent": 0.026624178734989044,
+      "component": "Root Register File (3\u00d796-bit)",
+      "power_mw": 0.743,
+      "power_percent": 0.06308297895146835
+    },
+    {
+      "area_mm2": 0.003783906,
+      "area_percent": 0.12607232916910377,
+      "component": "Interval Decision Unit",
+      "power_mw": 1.415,
+      "power_percent": 0.12013784012964698
+    },
+    {
+      "area_mm2": 0.0020617380000000005,
+      "area_percent": 0.06869306790296843,
+      "component": "Monotonic Heap Controller",
+      "power_mw": 1.0860000000000003,
+      "power_percent": 0.09220473101116371
+    },
+    {
+      "area_mm2": 0.0517599179,
+      "area_percent": 1.7245389835938276,
+      "component": "DBLU",
+      "power_mw": 33.976,
+      "power_percent": 2.8846666121871984
+    },
+    {
+      "area_mm2": 0.005555626250447227,
+      "area_percent": 0.18510257426767382,
+      "component": "RF-CAM (32-entry, 128 B)",
+      "power_mw": 3.646797853309481,
+      "power_percent": 0.309624323311685
+    },
+    {
+      "area_mm2": 0.030278163064937386,
+      "area_percent": 1.0088090297588221,
+      "component": "RRM (32-entry)",
+      "power_mw": 19.87504830053667,
+      "power_percent": 1.6874525620486829
+    },
+    {
+      "area_mm2": 0.01592612858461539,
+      "area_percent": 0.5306273795673316,
+      "component": "RBG (32-entry)",
+      "power_mw": 10.45415384615385,
+      "power_percent": 0.8875897268268308
+    },
+    {
+      "area_mm2": 2.0785286264000002,
+      "area_percent": 69.2524986548043,
+      "component": "CBRU",
+      "power_mw": 957.225,
+      "power_percent": 81.27133852869352
+    },
+    {
+      "area_mm2": 0.202418496,
+      "area_percent": 6.74418742369047,
+      "component": "GCU (6-lane, reconfigurable)",
+      "power_mw": 140.102,
+      "power_percent": 11.895089524977951
+    },
+    {
+      "area_mm2": 1.6895276936,
+      "area_percent": 56.291750251685926,
+      "component": "DPPA Array (\u00d746 resident)",
+      "power_mw": 765.914,
+      "power_percent": 65.02844783396355
+    },
+    {
+      "area_mm2": 0.1865824368000002,
+      "area_percent": 6.2165609794279035,
+      "component": "CPC Compaction Network",
+      "power_mw": 51.20900000000006,
+      "power_percent": 4.347801169752014
+    },
+    {
+      "area_mm2": 0.436576287322,
+      "area_percent": 14.54586593923961,
+      "component": "On-chip SRAM Buffers (CACTI)",
+      "power_mw": 20.82575,
+      "power_percent": 1.7681700523533537
+    },
+    {
+      "area_mm2": 0.018270285470666666,
+      "area_percent": 0.6087300910412102,
+      "component": "GTU Group Buffers",
+      "power_mw": 2.01849,
+      "power_percent": 0.1713759921719372
+    },
+    {
+      "area_mm2": 0.03654057094133334,
+      "area_percent": 1.2174601820824207,
+      "component": "GTU Layer Buffers",
+      "power_mw": 4.03698,
+      "power_percent": 0.3427519843438744
+    },
+    {
+      "area_mm2": 0.245603459682,
+      "area_percent": 8.183025744851962,
+      "component": "Projection State Buffer",
+      "power_mw": 7.67954,
+      "power_percent": 0.6520165009111161
+    },
+    {
+      "area_mm2": 0.01551853345,
+      "area_percent": 0.5170471088156385,
+      "component": "Tile Heap Buffer",
+      "power_mw": 0.808899,
+      "power_percent": 0.06867800617882071
+    },
+    {
+      "area_mm2": 0.001187391316,
+      "area_percent": 0.0395615506419259,
+      "component": "Ordered Gaussian FIFO",
+      "power_mw": 0.170321,
+      "power_percent": 0.014460775313584171
+    },
+    {
+      "area_mm2": 0.03385628121,
+      "area_percent": 1.1280249110704288,
+      "component": "Refinement Layer Buffer",
+      "power_mw": 3.236934,
+      "power_percent": 0.27482562501923585
+    },
+    {
+      "area_mm2": 0.085599765252,
+      "area_percent": 2.852016350736026,
+      "component": "Tile Pixel State Buffer",
+      "power_mw": 2.874586,
+      "power_percent": 0.24406116841478542
+    },
+    {
+      "area_mm2": 0.0,
+      "area_percent": 0.0,
+      "component": "Shared Control Logic",
+      "power_mw": 0.0,
+      "power_percent": 0.0
+    },
+    {
+      "area_mm2": 0.0,
+      "area_percent": 0.0,
+      "component": "Interconnect",
+      "power_mw": 0.0,
+      "power_percent": 0.0
+    },
+    {
+      "area_mm2": 0.0,
+      "area_percent": 0.0,
+      "component": "PLL",
+      "power_mw": 0.0,
+      "power_percent": 0.0
+    },
+    {
+      "area_mm2": 0.0,
+      "area_percent": 0.0,
+      "component": "Clock Tree",
+      "power_mw": 0.0,
+      "power_percent": 0.0
+    },
+    {
+      "area_mm2": 0.0,
+      "area_percent": 0.0,
+      "component": "I/O Logic",
+      "power_mw": 0.0,
+      "power_percent": 0.0
+    },
+    {
+      "area_mm2": 0.0,
+      "area_percent": 0.0,
+      "component": "256-bit LPDDR5-6400 PHY",
+      "power_mw": 0.0,
+      "power_percent": 0.0
+    },
+    {
+      "area_mm2": 3.0013770864220004,
+      "area_percent": 100.0,
+      "component": "Total die",
+      "power_mw": 1177.81375,
+      "power_percent": 100.0
+    }
+  ],
+  "schema_version": 1,
+  "technology_nm": 28,
+  "timing": {
+    "cbru_control": {
+      "critical_path_ns": 0.9208,
+      "logic_levels": 16,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "dblu": {
+      "critical_path_ns": 0.9224,
+      "logic_levels": 36,
+      "slack_ns": 0.0001,
+      "violating_paths": 0
+    },
+    "dppa_compact": {
+      "critical_path_ns": 0.9258,
+      "logic_levels": 45,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "dppa_dedicated": {
+      "critical_path_ns": 0.9235,
+      "logic_levels": 39,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "dppa_gcu_shared": {
+      "critical_path_ns": 0.925,
+      "logic_levels": 38,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "fp32_add": {
+      "critical_path_ns": 0.8768,
+      "logic_levels": 49,
+      "slack_ns": 0.0002,
+      "violating_paths": 0
+    },
+    "fp32_fma": {
+      "critical_path_ns": 0.9235,
+      "logic_levels": 38,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "ppu_control": {
+      "critical_path_ns": 0.9196,
+      "logic_levels": 45,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "qisu": {
+      "critical_path_ns": 0.9244,
+      "logic_levels": 36,
+      "slack_ns": 0.0008,
+      "violating_paths": 0
+    }
+  },
+  "total": {
+    "area_mm2": 3.0013770864220004,
+    "power_mw": 1177.81375
+  }
+}

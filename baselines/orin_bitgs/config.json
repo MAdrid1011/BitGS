@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "orin_bitgs_dataflow_aligned_v1",
+  "platform": "NVIDIA Jetson AGX Orin Developer Kit 64GB",
+  "method": "counter-aligned BitGS GPU dataflow projection",
+  "inputs": {
+    "orin_per_view": "results/orin_authoritative/per_view.csv",
+    "stage_per_view": "data/traces/stage_views.csv",
+    "precision_per_view": "data/traces/blend_precision_views.csv",
+    "bitgs_evaluation": "results/bitgs_simulator/evaluation.json"
+  },
+  "timing_boundary": "resident model, complete frame from attribute access through pixel writeback",
+  "model": {
+    "memory_fraction": "per-scene NCU memory-dependency stall share",
+    "memory_scaling": "coordinated BitGS logical read bytes divided by baseline logical read bytes for the same view",
+    "raster_compute_scaling": "one minus the measured contribution skip fraction for the same view",
+    "unchanged_components": [
+      "offset",
+      "other",
+      "unattributed"
+    ],
+    "normalization": "apply the modeled stage speedup to the authoritative per-view Orin CUDA-event latency",
+    "partial_product_policy": "retain FP32 FMA for surviving contributions; do not charge the ASIC DPPA schedule to CUDA"
+  },
+  "memory_dependency_stall_share": {
+    "bicycle": {
+      "projection": 0.33829517452115637,
+      "sh": 0.5488420687055332,
+      "sort": 0.3598221199092753,
+      "raster": 0.14170378898999011
+    },
+    "garden": {
+      "projection": 0.36393440483831474,
+      "sh": 0.554075023039982,
+      "sort": 0.3505629703902843,
+      "raster": 0.15018887153345153
+    },
+    "stump": {
+      "projection": 0.32064854563361705,
+      "sh": 0.5775181274815144,
+      "sort": 0.3620285487569805,
+      "raster": 0.12364338304514906
+    },
+    "treehill": {
+      "projection": 0.3245306107722191,
+      "sh": 0.5562441249168311,
+      "sort": 0.3102499640479036,
+      "raster": 0.1111597250290282
+    },
+    "flowers": {
+      "projection": 0.34148854248863575,
+      "sh": 0.5606753198178377,
+      "sort": 0.31724150473309587,
+      "raster": 0.11100199895646998
+    },
+    "drjohnson": {
+      "projection": 0.31697549150446197,
+      "sh": 0.5666951734494784,
+      "sort": 0.2983832752271269,
+      "raster": 0.14006502515326186
+    }
+  },
+  "counter_provenance": {
+    "collection": "Nsight Compute replay of the same native FP32 views on AGX Orin",
+    "metric": "memory dependency warp cycles divided by active warp cycles",
+    "aggregation": "sum counters within each scene and stage before division"
+  }
+}

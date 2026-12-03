@@ -16,6 +16,21 @@
       ]
     },
     {
+      "id": "orin_bitgs_dataflow",
+      "name": "AGX Orin + BitGS Dataflow",
+      "role": "software_dataflow",
+      "source_id": "bitgs_design",
+      "implementation_state": "implemented",
+      "required_for_main": true,
+      "reference_path": "baselines/orin_bitgs/runner.py",
+      "execution_entry": "baselines/orin_bitgs/runner.py",
+      "frozen_result_path": "results/orin_bitgs_dataflow/manifest.json",
+      "calibration_state": "counter_aligned",
+      "numeric_profiles": [
+        "common_fp32"
+      ]
+    },
+    {
       "id": "gcc",
       "name": "GCC",
       "role": "architecture",
@@ -37,19 +52,20 @@
       "name": "DeGS",
       "role": "architecture",
       "source_id": "degs",
-      "implementation_state": "implemented",
+      "implementation_state": "reference_available",
       "required_for_main": true,
-      "reference_path": "third_party/DeGS",
-      "execution_entry": "third_party/DeGS/tools/run.py",
+      "reference_path": "data/baselines/degs/per_scene.csv",
+      "execution_entry": null,
       "source_checkout_required_for_main": false,
       "frozen_result_path": "data/baselines/degs/per_scene.csv",
-      "calibration_state": "calibrated",
+      "calibration_state": "not_applicable",
       "numeric_profiles": [
         "published",
         "common_fp32"
       ],
       "paper_url": "https://arxiv.org/abs/2608.02099",
-      "comparison_role": "primary_challenge_baseline"
+      "comparison_role": "primary_challenge_baseline",
+      "result_policy": "paper_reported_only"
     },
     {
       "id": "degs_pledge_policy",

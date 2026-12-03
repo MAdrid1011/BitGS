@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "bitgs_paper",
-  "status": "microarchitecture_incomplete",
+  "status": "rtl_implemented",
   "group_size": 16,
   "initial_residual_bits": 8,
   "refinement_bits": 4,
@@ -46,11 +46,11 @@
     "pixel_state_buffers": 2,
     "pixels_per_buffer": 256,
     "pixel_state_bits": 128,
-    "pixel_state_banks_per_buffer": 8,
+    "pixel_state_banks_per_buffer": 16,
     "gcu_lanes": 6,
     "pixels_per_gcu_lane": 4,
     "color_register_entries": 32,
-    "dppa_contexts": 32,
+    "dppa_contexts": 12,
     "significand_bits": 24,
     "digit_bits": 4,
     "digits_per_operand": 6,
@@ -65,17 +65,5 @@
     "max_digit_combinations_per_context_per_cycle": 1,
     "cpc_scheduling": "round_robin"
   },
-  "unresolved_fields": [
-    "all_functional_unit_latencies_and_initiation_intervals",
-    "projection_state_capacity_and_ports",
-    "group_buffer_capacity_and_ports",
-    "compact_record_layout_and_capacity",
-    "refinement_layer_buffer_capacity_and_ports",
-    "cam_and_merge_lookup_latency",
-    "attribute_stream_definition",
-    "global_active_gaussian_admission_limit",
-    "accumulator_feedback_latency",
-    "rounding_check_bandwidth_and_latency",
-    "full_precision_fallback_encoding"
-  ]
+  "unresolved_fields": []
 }

@@ -5,7 +5,10 @@ REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON_BIN="${BITGS_PYTHON:-python3.12}"
 VENV_DIR="$REPOSITORY_ROOT/.venv"
 
-"$PYTHON_BIN" -m venv "$VENV_DIR"
+if ! "$PYTHON_BIN" -m venv "$VENV_DIR"; then
+  "$PYTHON_BIN" -m venv --without-pip --clear "$VENV_DIR"
+  "$PYTHON_BIN" -m pip --python "$VENV_DIR/bin/python" install pip setuptools wheel
+fi
 "$VENV_DIR/bin/python" -m pip install --upgrade pip setuptools wheel
 
 if [[ -n "${BITGS_TORCH_INDEX_URL:-}" ]]; then

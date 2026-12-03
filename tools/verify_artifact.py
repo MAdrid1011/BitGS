@@ -14,7 +14,23 @@ import sys
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_SCENES = {"bicycle", "garden", "stump", "treehill", "flowers", "drjohnson"}
 EXPECTED_VIEWS = 138
-TEXT_SUFFIXES = {".csv", ".json", ".md", ".py", ".sh", ".toml", ".txt", ".cu", ".cpp"}
+TEXT_SUFFIXES = {
+    ".cmake",
+    ".cpp",
+    ".csv",
+    ".cu",
+    ".h",
+    ".json",
+    ".md",
+    ".py",
+    ".sbt",
+    ".scala",
+    ".sh",
+    ".toml",
+    ".txt",
+    ".yaml",
+    ".yml",
+}
 EXCLUDED_DIRECTORIES = {
     ".git",
     ".venv",
@@ -162,12 +178,50 @@ def _verify_coverage(check: Verification) -> None:
     for relative in (
         "results/orin_authoritative/per_scene.csv",
         "data/baselines/degs/per_scene.csv",
+        "results/orin_bitgs_dataflow/per_scene.csv",
     ):
         rows = _csv_rows(REPOSITORY_ROOT / relative)
         check.require(len(rows) == len(EXPECTED_SCENES), f"{relative} does not contain six scenes")
         check.require(
             {row["scene"] for row in rows} == EXPECTED_SCENES,
             f"{relative} scene set is incomplete",
+        )
+
+    orin_bitgs_rows = _csv_rows(
+        REPOSITORY_ROOT / "results" / "orin_bitgs_dataflow" / "per_view.csv"
+    )
+    check.require(
+        len(orin_bitgs_rows) == EXPECTED_VIEWS,
+        "Orin BitGS dataflow result does not contain 138 views",
+    )
+    check.require(
+        {(row["scene"], int(row["view_index"])) for row in orin_bitgs_rows}
+        == {(row["scene"], int(row["view_index"])) for row in stage_rows},
+        "Orin BitGS dataflow view set does not match the frozen workload",
+    )
+    orin_bitgs_manifest = _load_json(
+        REPOSITORY_ROOT / "results" / "orin_bitgs_dataflow" / "manifest.json"
+    )
+    check.require(
+        orin_bitgs_manifest.get("completion_state") == "complete",
+        "Orin BitGS dataflow result is incomplete",
+    )
+    for relative, expected in orin_bitgs_manifest.get("implementation_sha256", {}).items():
+        path = REPOSITORY_ROOT / relative
+        check.require(path.is_file(), f"Orin BitGS implementation is missing: {relative}")
+        if path.is_file():
+            check.require(
+                _sha256(path) == expected,
+                f"Orin BitGS implementation fingerprint is stale: {relative}",
+            )
+    orin_bitgs_config = _load_json(
+        REPOSITORY_ROOT / "baselines" / "orin_bitgs" / "config.json"
+    )
+    for name, relative in orin_bitgs_config["inputs"].items():
+        check.require(
+            orin_bitgs_manifest.get("input_sha256", {}).get(name)
+            == _sha256(REPOSITORY_ROOT / relative),
+            f"Orin BitGS input fingerprint is stale: {name}",
         )
 
     quality_result = _load_json(REPOSITORY_ROOT / "results" / "bitgs_simulator" / "quality.json")
@@ -198,12 +252,38 @@ def _verify_coverage(check: Verification) -> None:
     )
     evaluation = _load_json(REPOSITORY_ROOT / "results" / "bitgs_simulator" / "evaluation.json")
     check.require(evaluation.get("completion_state") == "complete", "evaluation result is incomplete")
+    timing_scope = evaluation.get("timing_scope", {})
+    check.require(
+        timing_scope.get("stage1_transform") == "one_time_scene_load_or_model_update",
+        "evaluation does not identify Stage 1 as a one-time scene-load transform",
+    )
+    check.require(
+        timing_scope.get("stage1_in_frame_metrics") is False,
+        "evaluation timing scope incorrectly includes Stage 1 in frame metrics",
+    )
+    check.require(
+        timing_scope.get("frame_metrics_begin")
+        == "layered_attribute_load_and_online_expansion",
+        "evaluation frame-timing start does not match the methodology",
+    )
+    check.require(
+        timing_scope.get("frame_metrics_end") == "pixel_writeback",
+        "evaluation frame-timing end does not match the methodology",
+    )
     for variant, rows in evaluation.get("per_view", {}).items():
         check.require(len(rows) == EXPECTED_VIEWS, f"evaluation variant {variant} does not contain 138 views")
-    source_paths = list((REPOSITORY_ROOT / "src").rglob("*.py"))
-    source_paths += list((REPOSITORY_ROOT / "src").rglob("*.cpp"))
-    source_paths += list((REPOSITORY_ROOT / "src").rglob("*.cu"))
-    source_paths += list((REPOSITORY_ROOT / "configs").rglob("*.json"))
+    # The frozen performance report is produced by the PyTorch/CUDA simulator.
+    # RTL sources and Verilator harnesses have an independent reproducibility
+    # report and must not invalidate this simulator-specific fingerprint.
+    simulator_root = REPOSITORY_ROOT / "src" / "sim"
+    source_paths = list(simulator_root.rglob("*.py"))
+    source_paths += list(simulator_root.rglob("*.cpp"))
+    source_paths += list(simulator_root.rglob("*.cu"))
+    source_paths += [
+        path
+        for path in (REPOSITORY_ROOT / "configs").rglob("*.json")
+        if path.name != "bitgs_physical_28nm.json"
+    ]
     source_paths += list((REPOSITORY_ROOT / "evaluation").glob("*.json"))
     check.require(
         evaluation.get("code_fingerprint") == _fingerprint(source_paths),

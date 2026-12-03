@@ -55,10 +55,15 @@ def _fingerprint(paths: list[Path]) -> str:
 
 
 def _source_fingerprint() -> str:
-    paths = list((ARTIFACT_ROOT / "src").rglob("*.py"))
-    paths += list((ARTIFACT_ROOT / "src").rglob("*.cpp"))
-    paths += list((ARTIFACT_ROOT / "src").rglob("*.cu"))
-    paths += list((ARTIFACT_ROOT / "configs").rglob("*.json"))
+    simulator_root = ARTIFACT_ROOT / "src" / "sim"
+    paths = list(simulator_root.rglob("*.py"))
+    paths += list(simulator_root.rglob("*.cpp"))
+    paths += list(simulator_root.rglob("*.cu"))
+    paths += [
+        path
+        for path in (ARTIFACT_ROOT / "configs").rglob("*.json")
+        if path.name != "bitgs_physical_28nm.json"
+    ]
     paths += list((ARTIFACT_ROOT / "evaluation").glob("*.json"))
     return _fingerprint(paths)
 
@@ -540,6 +545,13 @@ def evaluate(
     return {
         "schema_version": 2,
         "completion_state": "complete",
+        "timing_scope": {
+            "stage1_transform": "one_time_scene_load_or_model_update",
+            "stage1_in_frame_metrics": False,
+            "frame_metrics_begin": "layered_attribute_load_and_online_expansion",
+            "frame_metrics_end": "pixel_writeback",
+            "single_frame_latency": "model_resident_frame_latency",
+        },
         "code_fingerprint": _source_fingerprint(),
         "input_fingerprint": _fingerprint(
             [
