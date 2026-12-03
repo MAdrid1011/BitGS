@@ -26,13 +26,14 @@
     "rf_cam_entries": 32,
     "request_merge_entries": 32,
     "burst_assembly_entries": 32,
-    "cam_lookup_cycles": 1,
+    "cam_lookup_cycles": 3,
     "request_merge_cycles": 1
   },
   "cbru": {
     "gcu_lanes": 6,
     "pixels_per_gcu_lane": 4,
     "contexts": 32,
+    "dppa_contexts": 12,
     "color_channels": 3,
     "significand_bits": 24,
     "digit_bits": 4,
@@ -43,13 +44,15 @@
     "reconfigurable_dppa_instances": 18,
     "rounding_check_contexts_per_instance_per_cycle": 2,
     "diagonal_rounding_check_cycles": 1,
-    "pixel_state_banks": 16
+    "pixel_state_banks": 32
   },
   "provenance": {
     "clock_and_memory_bandwidth": "DeGS 1 GHz and LPDDR5-6400 256-bit evaluation configuration",
     "ppu_qisu_dblu_cbru": "paper/HardwareDesign and configs/bitgs.json",
+    "dppa_contexts": "two six-task working sets; each set fills all eighteen 4-bit multipliers with three RGB products per task while the alternate set covers pipeline turnover",
     "dppa_instances": "46 dedicated diagonal arrays remain active in every mode; each of the six GCU lanes contributes three DPPA-equivalent slices when contribution-aware bit rendering is enabled, preserving the 64-lane multiplier budget without adding multiplier area",
     "gcu_issue_width": "six SIMD4 contribution lanes reuse the four configured FP32 FMAs per lane across four pixels sharing one Gaussian",
+    "pixel_state_banks": "sixteen one-read/one-write banks per ping-pong tile buffer sustain the 24-pixel GCU issue width while preserving a directly replaceable SRAM boundary",
     "burst_bytes": "explicit controller-interface assumption used only for transaction counts",
     "cold_read_latency_cycles": "explicit 120 ns LPDDR5 controller assumption applied once per nonempty stream",
     "sensitivity_required": [

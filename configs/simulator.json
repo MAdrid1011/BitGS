@@ -47,6 +47,8 @@
     "product_source": "measured_sampled_fp32_blending_updates_scaled_by_full_view_hits",
     "partial_product_schedule": "standalone_msb_first_diagonal_cover_and_coordinated_prefix_replay_from_measured_operand_block_pairs",
     "coordinated_early_stop": "stage4_quality_selected_first_precision_range_with_stage5_per_diagonal_load_cancellation",
+    "stage1_timing_scope": "one_time_scene_load_or_model_update_excluded_from_frame_metrics",
+    "frame_timing_boundary": "layered_attribute_load_and_online_expansion_through_pixel_writeback",
     "gpu_time_composition": "measured_cuda_service_rates_plus_measured_fixed_stage_time",
     "asic_time_composition": "cycle_level_stage_service_max_for_throughput_and_sum_for_latency"
   }

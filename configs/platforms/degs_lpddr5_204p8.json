@@ -22,6 +22,41 @@
     "matched_sram_budget_bytes": null,
     "sram_bank_ports": null
   },
+  "published_physical": {
+    "source": "DeGS Table I and Section V-A Implementation",
+    "logic_synthesis": "Synopsys Design Compiler",
+    "sram_model": "CACTI-P",
+    "clock_hz": 1000000000,
+    "technology_nm": 28,
+    "area_mm2": {
+      "projection_unit": 0.92,
+      "sorting_unit": 0.02,
+      "span_engine": 0.17,
+      "packing_scheduler": 0.07,
+      "blending_array": 0.88,
+      "compute_units": 2.06,
+      "sram": 0.66,
+      "total": 2.72
+    },
+    "power_w": {
+      "projection_unit": 0.60,
+      "sorting_unit": 0.01,
+      "span_engine": 0.09,
+      "packing_scheduler": 0.04,
+      "blending_array": 0.23,
+      "compute_units": 0.97,
+      "sram": 0.04,
+      "total": 1.01
+    },
+    "storage_kib": {
+      "gaussian_buffer": 72,
+      "feature_buffer": 8,
+      "span_buffer": 2,
+      "packing_buffer": 32,
+      "pixel_buffer": 16,
+      "total": 130
+    }
+  },
   "unresolved_fields": [
     "dram.burst_bytes",
     "dram.read_latency_cycles",

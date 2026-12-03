@@ -9,3 +9,14 @@ datasets/cache/
 .ae-build/
 third_party/*
 !third_party/README.md
+!third_party/ramulator2
+
+# Chisel, Scala, and RTL tool outputs
+src/rtl/target/
+src/rtl/project/target/
+src/rtl/project/project/
+src/rtl/build/
+src/rtl/test_run_dir/
+src/rtl/.bloop/
+src/rtl/.metals/
+src/rtl/.scala-build/

@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "technology_nm": 28,
+  "clock_hz": 1000000000,
+  "dc": {
+    "clock_period_ns": 1.0,
+    "clock_uncertainty_ns": 0.05,
+    "input_delay_ns": 0.05,
+    "output_delay_ns": 0.05,
+    "input_transition_ns": 0.02,
+    "output_load_pf": 0.01,
+    "vectorless_toggle_rate": 0.1,
+    "vectorless_static_probability": 0.5
+  },
+  "dppa_instances": {
+    "dedicated": 18,
+    "gcu_shared": 18,
+    "compact": 10
+  },
+  "dc_results": {
+    "ppu_control": "ppu-final-stage-control-macros-medium-tt-1ghz",
+    "qisu": "qisu-final-medium-tt-1ghz",
+    "dblu": "dblu-final-medium-tt-1ghz",
+    "cbru_control": "cbru-final-control-macros-medium-tt-1ghz",
+    "fp32_add": "fp32-add",
+    "fp32_fma": "fp32-fma-karatsuba-final-tt-1ghz",
+    "dppa_dedicated": "dppa-final-2scalar-dedicated-tt-1ghz",
+    "dppa_gcu_shared": "dppa-final-2scalar-gcu-shared-tt-1ghz",
+    "dppa_compact": "dppa-final-2scalar-compact-tt-1ghz"
+  },
+  "arithmetic_macro_instances": {
+    "gtu_fp32_add": 31,
+    "copu_fp32_add": 32,
+    "pru_fp32_add": 32,
+    "gcu_fp32_fma": 24
+  },
+  "sram_activity": {
+    "read_accesses_per_cycle": 0.1,
+    "write_accesses_per_cycle": 0.1
+  },
+  "sram_macros": [
+    {
+      "name": "GTU Group & Layer Buffers",
+      "capacity_bytes": 12288,
+      "banks": 1,
+      "area_mm2": 0.054810856412,
+      "read_energy_nj": 0.0151855,
+      "write_energy_nj": 0.0247729,
+      "leakage_power_mw": 2.05963,
+      "subcomponents": [
+        {
+          "name": "GTU Group Buffers",
+          "capacity_bytes": 4096
+        },
+        {
+          "name": "GTU Layer Buffers",
+          "capacity_bytes": 8192
+        }
+      ]
+    },
+    {
+      "name": "Projection State Buffer",
+      "capacity_bytes": 16384,
+      "banks": 16,
+      "area_mm2": 0.245603459682,
+      "read_energy_nj": 0.0343889,
+      "write_energy_nj": 0.0347768,
+      "leakage_power_mw": 0.76297
+    },
+    {
+      "name": "Tile Heap Buffer",
+      "capacity_bytes": 3072,
+      "banks": 2,
+      "area_mm2": 0.01551853345,
+      "read_energy_nj": 0.00231489,
+      "write_energy_nj": 0.00274013,
+      "leakage_power_mw": 0.303397
+    },
+    {
+      "name": "Ordered Gaussian FIFO",
+      "capacity_bytes": 256,
+      "banks": 1,
+      "area_mm2": 0.001187391316,
+      "read_energy_nj": 0.00050971,
+      "write_energy_nj": 0.000689243,
+      "leakage_power_mw": 0.0504257
+    },
+    {
+      "name": "Refinement Layer Buffer",
+      "capacity_bytes": 2048,
+      "banks": 1,
+      "area_mm2": 0.03385628121,
+      "read_energy_nj": 0.0136153,
+      "write_energy_nj": 0.0143911,
+      "leakage_power_mw": 0.436294
+    },
+    {
+      "name": "Tile Pixel State Buffer",
+      "capacity_bytes": 8192,
+      "banks": 16,
+      "area_mm2": 0.085599765252,
+      "read_energy_nj": 0.012164,
+      "write_energy_nj": 0.01255192,
+      "leakage_power_mw": 0.402994
+    }
+  ]
+}

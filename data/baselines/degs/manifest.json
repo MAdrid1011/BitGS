@@ -1,64 +1,7 @@
 {
-  "calibration": {
-    "anchors": [
-      {
-        "median_gaussians": 3405153.0,
-        "median_pixels": 1166832.0,
-        "median_tile32_intersections": 670283.0,
-        "scene": "drjohnson",
-        "target_fps": 152.326556960419
-      },
-      {
-        "median_gaussians": 6131954.0,
-        "median_pixels": 1016814.0,
-        "median_tile32_intersections": 2185789.0,
-        "scene": "bicycle",
-        "target_fps": 94.17312997533246
-      },
-      {
-        "median_gaussians": 5834784.0,
-        "median_pixels": 1089480.0,
-        "median_tile32_intersections": 2662418.5,
-        "scene": "garden",
-        "target_fps": 86.03018128289253
-      }
-    ],
-    "blending_pe_utilization": 0.85,
-    "blending_utilization_evidence": "Approximate DeGS-64 1080p point in Figure 12; exposed for sensitivity analysis.",
-    "calibration_metric": "raw end-to-end steady-state throughput",
-    "evidence_class": "calibrated",
-    "front_end_equivalent_bytes": {
-      "per_gaussian": 109.79103244034049,
-      "per_pixel": 596.6953758822409,
-      "per_tile_intersection": 409.3515971822801
-    },
-    "id": "degs64_figure11_calibrated",
-    "input_sha256": {
-      "anchors": "336f5b48b29bfc589185fd3915f5f1087fc81e275cb32432f8ef81ec739f827c",
-      "published_config": "d33e94cb9bf2c61578483f8f61b80a4ed8b70dc7dd3ab6fdc3488545075acd3f",
-      "trace": "b71c86150ed52772053e9709e327ae852622882717941aac67f6519295a3a1b1"
-    },
-    "interpretation": "The three positive coefficients close the three overlapping Figure 11 scene medians exactly. They aggregate undisclosed projection, sorting, buffer, and DRAM timing and are not claimed as paper-published record widths.",
-    "schema_version": 1
-  },
   "cross_scene_throughput_speedup_geomean": 2.833531649828246,
-  "elapsed_seconds": 0.006702343001961708,
-  "hardware_modules": [
-    "projection_sorting_frontend",
-    "dram_interface",
-    "onchip_buffer_hierarchy",
-    "span_engine",
-    "packing_scheduler",
-    "blending_array"
-  ],
-  "input_sha256": {
-    "calibration": "cffc32cb32b30fee64469c519054bcf203f81354fe280a6c06933ff758994e4d",
-    "config": "d33e94cb9bf2c61578483f8f61b80a4ed8b70dc7dd3ab6fdc3488545075acd3f",
-    "orin": "6b4b57c5ed412d008dd40fbd911144b19333a0b7560b022ee9f45259192e90fe",
-    "trace": "b71c86150ed52772053e9709e327ae852622882717941aac67f6519295a3a1b1"
-  },
-  "method": "trace-driven modular DeGS hardware cycle simulation",
-  "metric_warning": "DeGS steady-state FPS divided by reciprocal Orin latency is a throughput bridge; it is not a matched single-frame latency measurement.",
+  "evidence_class": "paper_reported",
+  "method": "paper-reported per-scene end-to-end throughput; no DeGS source, RTL, simulator, calibration, or synthesis is executed",
   "published_config": {
     "area_mm2": 2.72,
     "buffers": {
@@ -111,5 +54,6 @@
     ]
   },
   "schema_version": 1,
+  "source": "https://arxiv.org/abs/2608.02099",
   "views": 138
 }

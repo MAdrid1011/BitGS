@@ -9,6 +9,7 @@ The artifact exposes the eight GPU and ASIC ablations in `evaluation/ablations.j
 - `3.041×` cross-scene median-FPS throughput over the plain ASIC configuration.
 - `1.834×` full BitGS throughput over technique 1 alone.
 - `2.461×` full BitGS throughput over DeGS and `6.973×` over AGX Orin.
+- `1.300×` counter-aligned Orin throughput for the BitGS software dataflow over native FP32.
 - `94.786 dB` equal-scene mean fidelity PSNR, `0.999999847` SSIM, and `4.78e-7` LPIPS-VGG over 138 views.
 
 `results/bitgs_simulator/` contains the formal evaluation, numerical validation, and quality reports. `make evaluate-asic` and `make evaluate-full` write fresh runs under ignored `results/runs/` so that the frozen reports are not overwritten accidentally.
@@ -58,6 +59,16 @@ make evaluate-full
 
 ASIC results reproduce the configured cycle model. GPU replay values are machine-dependent because the CUDA service rates are calibrated on the evaluation GPU. P95 steady-state frame interval is computed across official camera views within each scene; it is a workload-tail metric rather than repeated-run timing jitter.
 
+Reproduce the counter-aligned AGX Orin software-dataflow projection from the frozen 138-view traces and authoritative Orin measurements:
+
+```bash
+make evaluate-orin-bitgs
+```
+
+This run writes `results/orin_bitgs_dataflow/` and records input and implementation fingerprints. It preserves FP32 FMA for contributions that remain active on the GPU and applies the measured contribution skip fraction, while the ASIC-only diagonal partial-product schedule remains in the ASIC evaluation.
+
+Stage 1 converts the source Gaussian model into the layered representation once when a scene is loaded or updated. Frame timing starts with layered-attribute loading and online expansion and ends after pixel writeback, so the one-time transform is not amortized into steady-state FPS or model-resident single-frame latency. The same boundary is recorded in the simulator and RTL evaluation JSON files under `timing_scope` and `methodology`.
+
 ## Dataset preparation and quality evaluation
 
 Raw checkpoints and ground-truth images are intentionally excluded from Git. Their sources, ZIP-member offsets, expected sizes, CRC32 values, and SHA-256 hashes are committed under `datasets/manifests/`. Prepare all required files with:
@@ -81,8 +92,8 @@ make quality
 
 The first LPIPS invocation may populate PyTorch's standard user cache with VGG16 weights. The quality evaluator verifies the downloaded VGG16 and packaged LPIPS weight hashes against `data/quality/fp32_quality_manifest.json` before reporting metrics.
 
-## Baselines and optional DeGS source
+## Baselines
 
-The main comparison reads the frozen, pinned DeGS result in `data/baselines/degs/`; DeGS source is not a runtime dependency. A future source-level reproduction may add DeGS as the optional `third_party/DeGS` Git submodule. The current artifact neither imports nor executes that directory.
+The main comparison reads the checksum-pinned, paper-reported DeGS results in `data/baselines/degs/`. DeGS is a read-only reference: this artifact contains no DeGS RTL, source entry point, calibration run, or synthesis step.
 
 The AGX Orin reproduction is platform-specific. After preparing the dataset on an AGX Orin in MAXN mode, run `tools/run_orin_baseline.sh`. The runner records frequencies, temperatures, per-view samples, source fingerprints, and input pins.
