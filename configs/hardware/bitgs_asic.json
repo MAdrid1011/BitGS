@@ -44,7 +44,11 @@
     "reconfigurable_dppa_instances": 18,
     "rounding_check_contexts_per_instance_per_cycle": 2,
     "diagonal_rounding_check_cycles": 1,
-    "pixel_state_banks": 32
+    "pixel_state_banks": 32,
+    "partial_product_reuse_slots": 7,
+    "partial_product_reuse_table_bytes": 2048,
+    "partial_product_reuse_entry_bits": 8,
+    "partial_product_reuse_entries_per_slot": 270
   },
   "provenance": {
     "clock_and_memory_bandwidth": "DeGS 1 GHz and LPDDR5-6400 256-bit evaluation configuration",

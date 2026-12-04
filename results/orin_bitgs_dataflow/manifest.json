@@ -70,14 +70,14 @@
   },
   "cross_scene_geomean_paired_view_speedup_vs_orin": 1.2997490946773251,
   "cross_scene_geomean_throughput_speedup_vs_orin": 1.3000198457161067,
-  "generated_at_utc": "2026-12-03T12:00:13.514943+00:00",
+  "generated_at_utc": "2026-12-04T10:29:47.870900+00:00",
   "id": "orin_bitgs_dataflow_aligned_v1",
   "implementation_sha256": {
     "baselines/orin_bitgs/config.json": "1e37cc144898facaccefafd80ab9f237f5e7931b2179a19a28ff1783746995b1",
     "baselines/orin_bitgs/runner.py": "355af5aa858a530c08de9aa585be101c05b266f77a75f0af9cb2a50295249419"
   },
   "input_sha256": {
-    "bitgs_evaluation": "30669397981f95b4822d42d482b4f5a51c6d7983baa2060db909ff7466dc056b",
+    "bitgs_evaluation": "c6df3334101071b5b153695f14d1a73340c55c209d10eb16f9b32bd88f52edfb",
     "orin_per_view": "6b4b57c5ed412d008dd40fbd911144b19333a0b7560b022ee9f45259192e90fe",
     "precision_per_view": "f8e3b1add4da44bb6bd5d656cadd03a4e16e970678b3e4b6509252a0e08a2bd5",
     "stage_per_view": "39dc891eb15af2ddc426f182577064abe4a288129bca424cab69d929ee9a0742"

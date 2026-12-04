@@ -3,7 +3,7 @@ BUILD_DIR ?= .ae-build
 RESULT_DIR ?= results/runs
 CLEAN_DIRS := $(BUILD_DIR) $(RESULT_DIR) src/bitgs_sim.egg-info src/rtl/target src/rtl/project/target
 
-.PHONY: verify setup prepare-data verify-data smoke evaluate-asic evaluate-full evaluate-orin-bitgs quality rtl-setup rtl-check rtl-contract rtl-test rtl-test-system rtl-test-cbru-throughput rtl-test-dram rtl-test-ramulator rtl-emit rtl-emit-ablations rtl-emit-ppu rtl-emit-qisu rtl-emit-cbru rtl-lint report-physical clean clean-build
+.PHONY: verify setup prepare-data verify-data smoke evaluate-asic evaluate-full evaluate-orin-bitgs quality rtl-setup rtl-check rtl-contract rtl-test rtl-test-system rtl-test-cbru-throughput rtl-test-cpc-reuse-control rtl-test-dram rtl-test-ramulator rtl-emit rtl-emit-ablations rtl-emit-ppu rtl-emit-qisu rtl-emit-cbru rtl-lint report-physical clean clean-build
 
 verify:
 	$(PYTHON) tools/verify_artifact.py
@@ -54,6 +54,9 @@ rtl-test-system:
 
 rtl-test-cbru-throughput:
 	$(MAKE) -C src/rtl test-cbru-throughput
+
+rtl-test-cpc-reuse-control:
+	$(MAKE) -C src/rtl test-cpc-reuse-control
 
 rtl-test-dram:
 	$(MAKE) -C src/rtl test-functional-dram
