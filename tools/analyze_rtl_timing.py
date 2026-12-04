@@ -388,7 +388,6 @@ def main() -> int:
                 for name in (
                     "ram_8x265.sv",
                     "Queue8_GaussianContributionResult.sv",
-                    "Fp32MultiplyPipeline.sv",
                     "Fp32FmaPipeline.sv",
                     "GaussianContributionUnit.sv",
                 )

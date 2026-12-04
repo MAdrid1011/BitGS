@@ -121,6 +121,10 @@ final case class CbruParameters(
   remainingDiagonalEntries: Int = 11,
   roundingCheckContextsPerInstancePerCycle: Int = 2,
   diagonalRoundingCheckCycles: Int = 1,
+  partialProductReuseSlots: Int = 7,
+  partialProductReuseTableBytes: Int = 2048,
+  partialProductReuseEntryBits: Int = 8,
+  nonzeroVisibilityDigitValues: Int = 15,
 ) {
   require(pixelStateBuffers == 2)
   require(pixelsPerBuffer > 0 && isPowerOfTwo(pixelsPerBuffer))
@@ -140,6 +144,10 @@ final case class CbruParameters(
   require(remainingDiagonalEntries == 2 * digitsPerOperand - 1)
   require(roundingCheckContextsPerInstancePerCycle > 0)
   require(diagonalRoundingCheckCycles == 1)
+  require(partialProductReuseSlots > 0)
+  require(partialProductReuseTableBytes > 0 && isPowerOfTwo(partialProductReuseTableBytes))
+  require(partialProductReuseEntryBits == 2 * digitBits)
+  require(nonzeroVisibilityDigitValues == (1 << digitBits) - 1)
 
   val maximumDppaInstances: Int = dedicatedDppaInstances + reconfigurableDppaInstances
   val physicalDppaInstances: Int = dedicatedDppaInstances
@@ -147,6 +155,13 @@ final case class CbruParameters(
   val referenceBlendingLanes: Int = maximumDppaInstances
   val contributionLanes: Int = gcuLanes * pixelsPerGcuLane
   val pixelStateBanks: Int = pixelStateBuffers * pixelStateBanksPerBuffer
+  val partialProductReuseEntriesPerSlot: Int =
+    colorChannels * digitsPerOperand * nonzeroVisibilityDigitValues
+  val partialProductReuseLogicalEntries: Int =
+    partialProductReuseSlots * partialProductReuseEntriesPerSlot
+  val partialProductReusePhysicalEntries: Int =
+    partialProductReuseTableBytes * 8 / partialProductReuseEntryBits
+  require(partialProductReuseLogicalEntries <= partialProductReusePhysicalEntries)
   private val referenceRoundingCheckerLanes =
     referenceBlendingLanes * roundingCheckContextsPerInstancePerCycle
   private val residentRoundingCheckerLanes =

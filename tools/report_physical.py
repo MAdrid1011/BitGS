@@ -253,6 +253,7 @@ def main() -> None:
         ),
     )
     cbru_control = metric_component(metrics["cbru_control"])
+    cpc_reuse_control = metric_component(metrics["cpc_reuse_control"])
     gcu_control = component(
         sum(
             float(row["cell_um2"])
@@ -267,9 +268,18 @@ def main() -> None:
             if int(row["depth"]) == 1 and str(row["instance"]).startswith("gcus_")
         ),
     )
-    gcu = add(gcu_control, repeated(fp32_fma, int(macros["gcu_fp32_fma"])))
-    cbru = add(cbru_control, repeated(fp32_fma, int(macros["gcu_fp32_fma"])), dppa)
-    cpc = subtract(cbru, gcu, dppa)
+    cbru = add(
+        cbru_control,
+        cpc_reuse_control,
+        repeated(fp32_fma, int(macros["gcu_fp32_fma"])),
+        dppa,
+    )
+    cpc_base = component(
+        cbru_control["area_mm2"] - gcu_control["area_mm2"],
+        float(config["cbru_decomposition"]["cpc_base_power_mw_from_dc"]),
+    )
+    cpc = add(cpc_base, cpc_reuse_control)
+    gcu = subtract(cbru, dppa, cpc)
 
     sram_physical_rows = {
         row["name"]: component(

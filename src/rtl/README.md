@@ -20,6 +20,11 @@ interfaces. Chisel elaboration removes only the disabled mechanisms:
 - `asic_bit_rendering`: complete refinement loading and bit rendering only
 - `asic_bitgs`: both mechanisms enabled
 
+The CPC partial-product reuse controller is emitted with
+`make -C src/rtl emit-cpc-reuse-control`. Its multiplier request/response
+interface reuses the fixed GCU-DPPA arithmetic fabric; the 2 KB synchronous
+1R1W product table remains a separate SRAM replacement boundary.
+
 `make rtl-emit-ablations` elaborates `BitGSTop` for all four modes. Each output
 contains the same fixed external interface and exactly one PPU, QISU, DBLU,
 and CBRU instance; no per-ablation RTL source trees are maintained.

@@ -33,7 +33,7 @@ class CudaDataflowModel:
         coordinated = variant.dynamic_loading and variant.bit_rendering
         if coordinated:
             logical_bytes = workload.coordinated_read_bytes
-            blocks = workload.coordinated_product_blocks
+            blocks = workload.reused_coordinated_product_blocks
             product_rate = self.rates.coordinated_product_blocks_per_ms
         else:
             logical_bytes = (
@@ -42,7 +42,7 @@ class CudaDataflowModel:
                 else workload.base_read_bytes
             )
             blocks = (
-                workload.diagonal_product_blocks
+                workload.reused_diagonal_product_blocks
                 if variant.bit_rendering
                 else workload.base_product_blocks
             )

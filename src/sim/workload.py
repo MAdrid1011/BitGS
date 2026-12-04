@@ -140,6 +140,10 @@ class WorkloadBatch:
     diagonal_rounds: torch.Tensor
     coordinated_product_blocks: torch.Tensor
     coordinated_diagonal_rounds: torch.Tensor
+    reused_diagonal_product_blocks: torch.Tensor
+    reused_coordinated_product_blocks: torch.Tensor
+    reuse_final_checks: torch.Tensor
+    partial_product_reuse_ratio: torch.Tensor
     sampled_rgb_fmas: torch.Tensor
 
     def to(self, device: torch.device | str) -> "WorkloadBatch":
@@ -188,6 +192,24 @@ class WorkloadRepository:
         self._histograms: dict[ViewKey, torch.Tensor] | None = None
         self._block_pair_histograms: dict[ViewKey, torch.Tensor] | None = None
         self._layer_profiles: dict[str, tuple[int, float]] | None = None
+        self._reuse_profiles: dict[str, tuple[float, ...]] | None = None
+
+    def _partial_product_reuse_profiles(self) -> dict[str, tuple[float, ...]]:
+        if self._reuse_profiles is not None:
+            return self._reuse_profiles
+        profiles: dict[str, tuple[float, ...]] = {}
+        for row in _read_csv(self.spec.partial_product_reuse_profiles):
+            scene = row["scene"]
+            if scene in profiles:
+                raise ValueError(f"duplicate partial-product reuse profile for {scene}")
+            values = tuple(
+                float(row[f"digit{digit}_tilewide_retention"])
+                for digit in range(self.digits_per_operand)
+            )
+            if any(value <= 0.0 or value > 1.0 for value in values):
+                raise ValueError(f"invalid partial-product reuse profile for {scene}")
+            profiles[scene] = values
+        return profiles
 
     def _layer_profile_by_scene(self) -> dict[str, tuple[int, float]]:
         if self._layer_profiles is not None:
@@ -276,6 +298,10 @@ class WorkloadRepository:
         coordinated_rounds: list[float] = []
         coordinated_layers: list[float] = []
         coordinated_attribute_layers: list[float] = []
+        partial_product_reuse_ratios: list[float] = []
+        reuse_profiles = self._partial_product_reuse_profiles()
+        if {key[0] for key in keys} != set(reuse_profiles):
+            raise ValueError("partial-product reuse profiles do not cover the workload scenes")
         for key in keys:
             histogram = block_pair_histograms[key].to(torch.float64)
             observed = float(histogram.sum().item())
@@ -287,6 +313,7 @@ class WorkloadRepository:
             cooperative_rounds = torch.zeros_like(histogram)
             cooperative_layers = torch.zeros_like(histogram)
             cooperative_attribute_layers = torch.zeros_like(histogram)
+            rectangle_blocks = torch.zeros_like(histogram)
             maximum_refinement_layers = layer_profiles[key[0]][0]
             for color_blocks in range(self.digits_per_operand + 1):
                 for visibility_blocks in range(self.digits_per_operand + 1):
@@ -298,6 +325,9 @@ class WorkloadRepository:
                             raise ValueError(f"one-sided zero-width block pair for {key}")
                         continue
                     round_value = color_blocks + visibility_blocks - 1
+                    rectangle_blocks[color_blocks, visibility_blocks] = (
+                        color_blocks * visibility_blocks
+                    )
                     covered[color_blocks, visibility_blocks] = cumulative[round_value]
                     rounds[color_blocks, visibility_blocks] = round_value
                     block_count, round_count, layer_count = coordinated_diagonal_cover(
@@ -342,6 +372,13 @@ class WorkloadRepository:
                     / observed
                 )
             )
+            average_rectangle_blocks = float(
+                (histogram * rectangle_blocks).sum().item() / observed
+            )
+            full_reuse_blocks = self.digits_per_operand * sum(reuse_profiles[key[0]])
+            partial_product_reuse_ratios.append(
+                full_reuse_blocks / average_rectangle_blocks
+            )
 
         def integer(column: str, source: dict[ViewKey, dict[str, str]]) -> torch.Tensor:
             return _as_tensor((int(float(source[key][column])) for key in keys), torch.int64)
@@ -362,6 +399,10 @@ class WorkloadRepository:
         average_coordinated_layers = _as_tensor(coordinated_layers, torch.float64)
         average_coordinated_attribute_layers = _as_tensor(
             coordinated_attribute_layers,
+            torch.float64,
+        )
+        partial_product_reuse_ratio = _as_tensor(
+            partial_product_reuse_ratios,
             torch.float64,
         )
         base_sort_passes = integer("baseline_radix_passes", progressive)
@@ -435,6 +476,11 @@ class WorkloadRepository:
             + floating("other_ms", stage)
             + floating("unattributed_ms", stage)
         )
+        diagonal_product_blocks = rgb_fmas.to(torch.float64) * average_diagonal_blocks
+        coordinated_product_blocks = (
+            rgb_fmas.to(torch.float64) * average_coordinated_blocks
+        )
+        reuse_final_checks = hit_contributions.to(torch.float64)
         self._batch = WorkloadBatch(
             keys=keys,
             width=integer("width", stage),
@@ -456,14 +502,22 @@ class WorkloadRepository:
             layered_attribute_bits=layered_attribute_bits,
             coordinated_attribute_bits=coordinated_attribute_bits,
             base_product_blocks=rgb_fmas.to(torch.float64) * full_blocks_per_fma,
-            diagonal_product_blocks=rgb_fmas.to(torch.float64) * average_diagonal_blocks,
+            diagonal_product_blocks=diagonal_product_blocks,
             diagonal_rounds=hit_contributions.to(torch.float64) * average_diagonal_rounds,
-            coordinated_product_blocks=(
-                rgb_fmas.to(torch.float64) * average_coordinated_blocks
-            ),
+            coordinated_product_blocks=coordinated_product_blocks,
             coordinated_diagonal_rounds=(
                 hit_contributions.to(torch.float64) * average_coordinated_rounds
             ),
+            reused_diagonal_product_blocks=torch.minimum(
+                diagonal_product_blocks,
+                diagonal_product_blocks * partial_product_reuse_ratio,
+            ),
+            reused_coordinated_product_blocks=torch.minimum(
+                coordinated_product_blocks,
+                coordinated_product_blocks * partial_product_reuse_ratio,
+            ),
+            reuse_final_checks=reuse_final_checks,
+            partial_product_reuse_ratio=partial_product_reuse_ratio,
             sampled_rgb_fmas=floating("sampled_rgb_fmas", precision),
         )
         if not bool((self._batch.dynamic_read_bytes <= self._batch.base_read_bytes).all()):
@@ -481,6 +535,20 @@ class WorkloadRepository:
             ).all()
         ):
             raise ValueError("coordinated early stop increases diagonal product work")
+        if not bool(
+            (
+                self._batch.reused_diagonal_product_blocks
+                <= self._batch.diagonal_product_blocks
+            ).all()
+        ):
+            raise ValueError("partial-product reuse increases diagonal product work")
+        if not bool(
+            (
+                self._batch.reused_coordinated_product_blocks
+                <= self._batch.coordinated_product_blocks
+            ).all()
+        ):
+            raise ValueError("partial-product reuse increases coordinated product work")
         return self._batch
 
     def histograms(self) -> dict[ViewKey, torch.Tensor]:

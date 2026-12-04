@@ -22,6 +22,7 @@
     "qisu": "qisu-final-medium-tt-1ghz",
     "dblu": "dblu-final-medium-tt-1ghz",
     "cbru_control": "cbru-final-control-macros-medium-tt-1ghz",
+    "cpc_reuse_control": "cpc-reuse-control-medium-tt-1ghz",
     "fp32_add": "fp32-add",
     "fp32_fma": "fp32-fma-karatsuba-final-tt-1ghz",
     "dppa_dedicated": "dppa-final-2scalar-dedicated-tt-1ghz",
@@ -33,6 +34,9 @@
     "copu_fp32_add": 32,
     "pru_fp32_add": 32,
     "gcu_fp32_fma": 24
+  },
+  "cbru_decomposition": {
+    "cpc_base_power_mw_from_dc": 51.209
   },
   "sram_activity": {
     "read_accesses_per_cycle": 0.1,
@@ -87,6 +91,15 @@
     },
     {
       "name": "Refinement Layer Buffer",
+      "capacity_bytes": 2048,
+      "banks": 1,
+      "area_mm2": 0.03385628121,
+      "read_energy_nj": 0.0136153,
+      "write_energy_nj": 0.0143911,
+      "leakage_power_mw": 0.436294
+    },
+    {
+      "name": "Partial-Product Reuse Table",
       "capacity_bytes": 2048,
       "banks": 1,
       "area_mm2": 0.03385628121,

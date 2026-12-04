@@ -62,7 +62,11 @@ object EmitArchitectureContract extends App {
       "reconfigurable_dppa_instances": ${parameters.cbru.reconfigurableDppaInstances},
       "rounding_check_contexts_per_instance_per_cycle": ${parameters.cbru.roundingCheckContextsPerInstancePerCycle},
       "diagonal_rounding_check_cycles": ${parameters.cbru.diagonalRoundingCheckCycles},
-      "pixel_state_banks": ${parameters.cbru.pixelStateBanks}
+      "pixel_state_banks": ${parameters.cbru.pixelStateBanks},
+      "partial_product_reuse_slots": ${parameters.cbru.partialProductReuseSlots},
+      "partial_product_reuse_table_bytes": ${parameters.cbru.partialProductReuseTableBytes},
+      "partial_product_reuse_entry_bits": ${parameters.cbru.partialProductReuseEntryBits},
+      "partial_product_reuse_entries_per_slot": ${parameters.cbru.partialProductReuseEntriesPerSlot}
     }
   }
   """

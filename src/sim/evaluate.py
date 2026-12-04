@@ -564,6 +564,7 @@ def evaluate(
                 simulator_spec.precision_views,
                 simulator_spec.precision_histograms,
                 simulator_spec.precision_block_pairs,
+                simulator_spec.partial_product_reuse_profiles,
                 targets.orin.path,
                 targets.orin.manifest_path,
                 targets.degs.path,

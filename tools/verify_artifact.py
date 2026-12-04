@@ -187,6 +187,22 @@ def _verify_coverage(check: Verification) -> None:
             f"{relative} scene set is incomplete",
         )
 
+    reuse_rows = _csv_rows(
+        REPOSITORY_ROOT / "data" / "traces" / "partial_product_reuse_profiles.csv"
+    )
+    check.require(len(reuse_rows) == len(EXPECTED_SCENES), "partial-product reuse profile does not contain six scenes")
+    check.require(
+        {row["scene"] for row in reuse_rows} == EXPECTED_SCENES,
+        "partial-product reuse profile scene set is incomplete",
+    )
+    for row in reuse_rows:
+        for digit in range(6):
+            retention = float(row[f"digit{digit}_tilewide_retention"])
+            check.require(
+                0.0 < retention <= 1.0,
+                f"invalid partial-product reuse retention for {row['scene']} digit {digit}",
+            )
+
     orin_bitgs_rows = _csv_rows(
         REPOSITORY_ROOT / "results" / "orin_bitgs_dataflow" / "per_view.csv"
     )
@@ -298,6 +314,7 @@ def _verify_coverage(check: Verification) -> None:
             "quality_report",
             "precision_histograms",
             "precision_block_pairs",
+            "partial_product_reuse_profiles",
         })
     ]
     for baseline in ("orin", "degs"):
