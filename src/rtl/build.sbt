@@ -1,6 +1,6 @@
 ThisBuild / scalaVersion := "2.13.18"
 ThisBuild / version := "0.1.0"
-ThisBuild / organization := "io.github.madrid1011"
+ThisBuild / organization := "org.bitgs"
 
 val chiselVersion = "7.17.0"
 
