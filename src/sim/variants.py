@@ -41,9 +41,10 @@ def load_ablation_spec(path: Path | None = None) -> AblationSpec:
     for variant in variants:
         if variant.backend not in {"gpu", "asic"}:
             raise ConfigurationError(f"unsupported backend in {variant.id}: {variant.backend}")
+    backends = {variant.backend for variant in variants}
     base_variants = dict(root["base_variants"])
-    if set(base_variants) != {"gpu", "asic"}:
-        raise ConfigurationError("base_variants must define exactly the GPU and ASIC controls")
+    if set(base_variants) != backends:
+        raise ConfigurationError("base_variants must define a control for every configured backend")
     for backend, variant_id in base_variants.items():
         if variant_id not in by_id or by_id[variant_id].backend != backend:
             raise ConfigurationError(f"invalid {backend} base variant: {variant_id}")

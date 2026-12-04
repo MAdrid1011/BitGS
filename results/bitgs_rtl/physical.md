@@ -29,10 +29,4 @@
 | Refinement Layer Buffer | 0.034 (1.1%) | 3.2 (0.3%) |
 | Partial-Product Reuse Table | 0.034 (1.1%) | 3.2 (0.3%) |
 | Tile Pixel State Buffer | 0.086 (2.8%) | 2.9 (0.2%) |
-| Shared Control Logic | 0.000 (0.0%) | 0.0 (0.0%) |
-| Interconnect | 0.000 (0.0%) | 0.0 (0.0%) |
-| PLL | 0.000 (0.0%) | 0.0 (0.0%) |
-| Clock Tree | 0.000 (0.0%) | 0.0 (0.0%) |
-| I/O Logic | 0.000 (0.0%) | 0.0 (0.0%) |
-| 256-bit LPDDR5-6400 PHY | 0.000 (0.0%) | 0.0 (0.0%) |
 | Total die | 3.043 (100.0%) | 1186.8 (100.0%) |

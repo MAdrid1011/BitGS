@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "id": "degs64_published_lpddr5_204p8",
+  "source": {
+    "title": "DeGS: A Scalable 3DGS Architecture via Decoupled Workload Parsing and Reorganization",
+    "figure_and_tables": ["Table I", "Table III"],
+    "document_sha256": "3e3cbea03cc12d868a9c618d5950f3a529b02f7f00faecbb52070b1290526b41"
+  },
+  "evidence_class": "published",
+  "technology_nm": 28,
+  "clock_hz": 1000000000,
+  "peak_tops": 0.5,
+  "area_mm2": 2.72,
+  "power_w": 1.01,
+  "total_sram_bytes_label": "130 KB",
+  "dram": {
+    "type": "LPDDR5",
+    "transfer_rate_mt_s": 6400,
+    "bus_width_bits": 256,
+    "peak_bandwidth_bytes_s": 204800000000
+  },
+  "compute": {
+    "projection_units": 4,
+    "sorting_units": 4,
+    "gaussian_slicing_units": 2,
+    "span_units": 8,
+    "issue_banks": 8,
+    "blending_pes": 64
+  },
+  "scheduling": {
+    "tile_width": 32,
+    "tile_height": 32,
+    "segment_width": 16,
+    "conflict_reuse_cycles": 4
+  },
+  "buffers": {
+    "gaussian_kb": 72,
+    "feature_kb": 8,
+    "span_kb": 2,
+    "packing_kb": 32,
+    "pixel_kb": 16
+  },
+  "rendering": {
+    "alpha_threshold": 0.00392156862745098,
+    "transmittance_threshold": 0.0001,
+    "training_iterations": 30000
+  },
+  "unpublished_timing_fields": [
+    "projection_and_sorting_initiation_intervals",
+    "gaussian_and_span_record_widths",
+    "dram_transaction_timing_and_efficiency",
+    "packing_unit_packet_rate",
+    "per_scene_raw_single_frame_latency"
+  ]
+}

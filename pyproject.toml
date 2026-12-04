@@ -5,12 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bitgs-sim"
 version = "0.1.0"
-description = "Composable CUDA trace replay and cycle-level simulator for BitGS"
-requires-python = ">=3.12"
-dependencies = ["torch>=2.6"]
+description = "BitGS architecture simulator and paper artifact evaluation suite"
+requires-python = ">=3.10"
+dependencies = []
 
 [project.optional-dependencies]
+numeric = ["torch>=2.6"]
 quality = [
+  "torch>=2.6",
   "gsplat==1.5.3",
   "lpips==0.1.4",
   "numpy>=2.0",
@@ -22,7 +24,7 @@ quality = [
 bitgs-evaluate = "sim.cli:evaluate_main"
 bitgs-validate = "sim.cli:validate_main"
 bitgs-quality = "sim.cli:quality_main"
+bitgs-reproduce = "sim.cli:reproduce_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-

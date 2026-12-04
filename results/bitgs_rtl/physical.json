@@ -220,48 +220,6 @@
       "power_percent": 0.24220365096457566
     },
     {
-      "area_mm2": 0.0,
-      "area_percent": 0.0,
-      "component": "Shared Control Logic",
-      "power_mw": 0.0,
-      "power_percent": 0.0
-    },
-    {
-      "area_mm2": 0.0,
-      "area_percent": 0.0,
-      "component": "Interconnect",
-      "power_mw": 0.0,
-      "power_percent": 0.0
-    },
-    {
-      "area_mm2": 0.0,
-      "area_percent": 0.0,
-      "component": "PLL",
-      "power_mw": 0.0,
-      "power_percent": 0.0
-    },
-    {
-      "area_mm2": 0.0,
-      "area_percent": 0.0,
-      "component": "Clock Tree",
-      "power_mw": 0.0,
-      "power_percent": 0.0
-    },
-    {
-      "area_mm2": 0.0,
-      "area_percent": 0.0,
-      "component": "I/O Logic",
-      "power_mw": 0.0,
-      "power_percent": 0.0
-    },
-    {
-      "area_mm2": 0.0,
-      "area_percent": 0.0,
-      "component": "256-bit LPDDR5-6400 PHY",
-      "power_mw": 0.0,
-      "power_percent": 0.0
-    },
-    {
       "area_mm2": 3.043215089632,
       "area_percent": 100.0,
       "component": "Total die",
@@ -269,7 +227,7 @@
       "power_percent": 100.0
     }
   ],
-  "schema_version": 1,
+  "schema_version": 2,
   "technology_nm": 28,
   "timing": {
     "cbru_control": {

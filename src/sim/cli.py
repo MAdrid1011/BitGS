@@ -20,23 +20,18 @@ def _write_or_print(value: dict, output: Path | None) -> None:
 
 
 def evaluate_main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate composable BitGS GPU and ASIC ablations")
+    parser = argparse.ArgumentParser(description="Evaluate BitGS ASIC architecture and ablations")
     parser.add_argument("--scene")
     parser.add_argument("--view-index", type=int)
-    parser.add_argument("--asic-only", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    result = evaluate(
-        scene=args.scene,
-        view_index=args.view_index,
-        include_gpu=not args.asic_only,
-    )
+    result = evaluate(scene=args.scene, view_index=args.view_index)
     _write_or_print(result, args.output)
 
 
 def validate_main() -> None:
     parser = argparse.ArgumentParser(description="Validate BitGS numeric and composition contracts")
-    parser.add_argument("--device", default="cuda")
+    parser.add_argument("--device", default="cpu")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     _write_or_print(validate_core(device=args.device), args.output)
@@ -54,3 +49,18 @@ def quality_main() -> None:
     result = evaluate_quality(scene=args.scene)
     _write_or_print(result, args.output)
 
+
+def reproduce_main() -> None:
+    from .paper_eval import reproduce_all
+
+    parser = argparse.ArgumentParser(
+        description="Reproduce all BitGS paper tables (Tables I-IV) and figures (Figs. 7-19)"
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Output directory for reproduced paper tables/figures (default: results/paper)",
+    )
+    args = parser.parse_args()
+    reproduce_all(output_dir=args.output_dir)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import torch
+import math
 
 from ..workload import WorkloadBatch
 from .records import ModuleResult
@@ -25,19 +25,19 @@ class DynamicBitLevelLoadingUnit:
             logical_bytes = (
                 workload.dynamic_read_bytes if dynamic_loading else workload.base_read_bytes
             )
-        bursts = torch.ceil(logical_bytes / self.dram.burst_bytes).to(torch.int64)
-        transferred_bytes = bursts.to(torch.float64) * self.dram.burst_bytes
-        bandwidth_cycles = torch.ceil(
-            transferred_bytes * self.clock_hz / self.dram.peak_read_bytes_per_second
-        ).to(torch.int64)
-        nonempty = (bursts > 0).to(torch.int64)
-        cycles = bandwidth_cycles + nonempty * self.dram.cold_read_latency_cycles
+        burst_bytes = self.dram.burst_bytes
+        bursts = [math.ceil(b / burst_bytes) for b in logical_bytes]
+        transferred_bytes = [float(b) * burst_bytes for b in bursts]
+        cycles = [
+            math.ceil(tb * self.clock_hz / self.dram.peak_read_bytes_per_second)
+            + (self.dram.cold_read_latency_cycles if nb > 0 else 0)
+            for tb, nb in zip(transferred_bytes, bursts, strict=True)
+        ]
         return ModuleResult(
             service_cycles=cycles,
             counters={
-                "dblu_logical_bytes": logical_bytes,
+                "dblu_logical_bytes": list(logical_bytes),
                 "dblu_transferred_bytes": transferred_bytes,
                 "dblu_bursts": bursts,
             },
         )
-

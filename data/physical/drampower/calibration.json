@@ -1,0 +1,15 @@
+{
+  "drampower_version": "6.3.1",
+  "drampower_git_commit": "1e92c59a82e5f8d4a48d9759b5427d58f44e6a15",
+  "tck_seconds": 1.25e-09,
+  "channels": 16,
+  "ranks_per_channel": 2,
+  "burst_bytes": 64,
+  "reads_per_activation": 128,
+  "refresh_interval_cycles": 3125,
+  "idle_power_w_per_channel": 0.083400312500000073,
+  "incremental_read_j_per_64b_burst": 1.6534020129394524e-09,
+  "incremental_refresh_j_per_channel_event": 4.2466000624999947e-08,
+  "stream_trace_cycles": 140800,
+  "stream_trace_reads": 32768
+}
