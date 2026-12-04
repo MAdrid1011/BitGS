@@ -187,6 +187,35 @@ def _verify_coverage(check: Verification) -> None:
             f"{relative} scene set is incomplete",
         )
 
+    precision_rows = _csv_rows(
+        REPOSITORY_ROOT / "data" / "traces" / "blend_precision_views.csv"
+    )
+    rgb_tuple_rows = _csv_rows(
+        REPOSITORY_ROOT
+        / "data"
+        / "traces"
+        / "blend_precision_rgb_block_tuples_views.csv"
+    )
+    expected_updates = {
+        (row["scene"], int(row["view_index"])): int(row["sampled_hit_contributions"])
+        for row in precision_rows
+    }
+    observed_updates: dict[tuple[str, int], int] = {}
+    for row in rgb_tuple_rows:
+        key = (row["scene"], int(row["view_index"]))
+        observed_updates[key] = observed_updates.get(key, 0) + int(
+            row["sampled_blend_updates"]
+        )
+    check.require(
+        set(observed_updates) == set(expected_updates),
+        "RGB block-tuple trace view set does not match the precision trace",
+    )
+    for key, expected in expected_updates.items():
+        check.require(
+            observed_updates.get(key) == expected,
+            f"RGB block-tuple histogram does not close for {key}",
+        )
+
     reuse_rows = _csv_rows(
         REPOSITORY_ROOT / "data" / "traces" / "partial_product_reuse_profiles.csv"
     )
