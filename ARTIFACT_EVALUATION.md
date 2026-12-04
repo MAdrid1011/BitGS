@@ -6,9 +6,9 @@ This repository is a self-contained artifact for the BitGS simulator and its fro
 
 The artifact exposes the eight GPU and ASIC ablations in `evaluation/ablations.json`. The full six-scene run covers 138 official test views. Frozen trace inputs, FP32 quality references, Orin measurements, and DeGS scene summaries are checksum-pinned. The committed formal results report:
 
-- `3.041×` cross-scene median-FPS throughput over the plain ASIC configuration.
-- `1.834×` full BitGS throughput over technique 1 alone.
-- `2.461×` full BitGS throughput over DeGS and `6.973×` over AGX Orin.
+- `3.057×` cross-scene median-FPS throughput over the plain ASIC configuration.
+- `1.843×` full BitGS throughput over technique 1 alone.
+- `2.474×` full BitGS throughput over DeGS and `7.009×` over AGX Orin.
 - `1.300×` counter-aligned Orin throughput for the BitGS software dataflow over native FP32.
 - `94.786 dB` equal-scene mean fidelity PSNR, `0.999999847` SSIM, and `4.78e-7` LPIPS-VGG over 138 views.
 
@@ -58,6 +58,8 @@ make evaluate-full
 ```
 
 ASIC results reproduce the configured cycle model. GPU replay values are machine-dependent because the CUDA service rates are calibrated on the evaluation GPU. P95 steady-state frame interval is computed across official camera views within each scene; it is a workload-tail metric rather than repeated-run timing jitter.
+
+The CPC path uses the checksum-pinned per-digit Gaussian–tile reuse profiles in `data/traces/partial_product_reuse_profiles.csv`. The evaluator combines each scene profile with every official view's measured operand-width histogram, then selects the lower-work CPC reuse or diagonal early-stop path per view.
 
 Reproduce the counter-aligned AGX Orin software-dataflow projection from the frozen 138-view traces and authoritative Orin measurements:
 

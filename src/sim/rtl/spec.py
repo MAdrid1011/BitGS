@@ -68,6 +68,10 @@ class CbruSpec:
     rounding_check_contexts_per_instance_per_cycle: int
     diagonal_rounding_check_cycles: int
     pixel_state_banks: int
+    partial_product_reuse_slots: int
+    partial_product_reuse_table_bytes: int
+    partial_product_reuse_entry_bits: int
+    partial_product_reuse_entries_per_slot: int
 
 
 def _positive_fields(mapping: Mapping[str, Any], names: tuple[str, ...], scope: str) -> dict[str, int]:
@@ -131,6 +135,23 @@ class HardwareSpec:
             raise ConfigurationError(
                 "dedicated and reconfigurable DPPAs must cover the reference blending lanes"
             )
+        expected_reuse_entries = (
+            cbru.color_channels * cbru.digits_per_operand * (2**cbru.digit_bits - 1)
+        )
+        if cbru.partial_product_reuse_entries_per_slot != expected_reuse_entries:
+            raise ConfigurationError(
+                "each reuse slot must cover every nonzero visibility digit and color digit"
+            )
+        reuse_capacity_bits = (
+            cbru.partial_product_reuse_table_bytes * 8
+        )
+        required_reuse_bits = (
+            cbru.partial_product_reuse_slots
+            * cbru.partial_product_reuse_entries_per_slot
+            * cbru.partial_product_reuse_entry_bits
+        )
+        if required_reuse_bits > reuse_capacity_bits:
+            raise ConfigurationError("partial-product reuse slots exceed table capacity")
         return cls(
             clock_hz=require_positive_int(value["clock_hz"], "clock_hz"),
             dram=dram,

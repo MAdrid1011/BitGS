@@ -166,6 +166,7 @@ class SimulatorSpec:
     precision_views: Path
     precision_histograms: Path
     precision_block_pairs: Path
+    partial_product_reuse_profiles: Path
     cuda: CudaReplaySpec
     layered: LayeredRepresentationSpec
     dynamic_traffic: DynamicTrafficSpec
@@ -201,6 +202,7 @@ class SimulatorSpec:
                 "precision_views",
                 "precision_histograms",
                 "precision_block_pairs",
+                "partial_product_reuse_profiles",
             ),
             "workload",
         )
@@ -220,6 +222,9 @@ class SimulatorSpec:
             precision_views=resolve_artifact_path(workload["precision_views"]),
             precision_histograms=resolve_artifact_path(workload["precision_histograms"]),
             precision_block_pairs=resolve_artifact_path(workload["precision_block_pairs"]),
+            partial_product_reuse_profiles=resolve_artifact_path(
+                workload["partial_product_reuse_profiles"]
+            ),
             cuda=CudaReplaySpec.from_mapping(value["cuda_replay"]),
             layered=LayeredRepresentationSpec.from_mapping(value["layered_representation"]),
             dynamic_traffic=DynamicTrafficSpec.from_mapping(value["dynamic_traffic"]),

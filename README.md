@@ -68,7 +68,7 @@ Stage 1 的属性转化仅在场景装入或模型更新时执行一次，不摊
 
 `evaluation/targets.json` 直接引用冻结的 Orin 和 DeGS 逐场景结果，将完整 BitGS 的目标固定为每个场景达到 `1.8× DeGS`。目标比较采用与基线一致的逐场景中位帧间隔和跨场景几何平均，不通过消融结果反向调整硬件资源。
 
-正式 138 视角运行保存在 `results/bitgs_simulator/evaluation.json`，数值验证和质量结果分别保存在 `results/bitgs_simulator/validation.json` 与 `results/bitgs_simulator/quality.json`。当前完整 BitGS 的跨场景结果为 `2.461× DeGS` 和 `6.973× Orin`，六个场景均达到 `1.8× DeGS` 目标。以六场景等权口径计算，完整设计相对仅启用动态加载的版本获得 `1.834×` 中位稳态加速和 `1.829×` P95 稳态帧间隔加速。单独开启跨通道比特级渲染时，中位稳态吞吐为 `1.001×`，原因是 DRAM 服务时间遮蔽了计算缩减；其 P95 单帧端到端延迟为 `1.150×`。
+正式 138 视角运行保存在 `results/bitgs_simulator/evaluation.json`，数值验证和质量结果分别保存在 `results/bitgs_simulator/validation.json` 与 `results/bitgs_simulator/quality.json`。当前完整 BitGS 的跨场景结果为 `2.474× DeGS` 和 `7.009× Orin`，六个场景均达到 `1.8× DeGS` 目标。以六场景等权口径计算，完整设计相对仅启用动态加载的版本获得 `1.843×` 中位稳态加速和 `1.829×` P95 稳态帧间隔加速。单独开启跨通道比特级渲染时，中位稳态吞吐受其他流水阶段限制；其 P95 单帧端到端延迟相对基线提升 `1.240×`。
 
 AGX Orin 上的软件数据流结果由 `baselines/orin_bitgs/runner.py` 生成。该路径将逐视角 BitGS 协同读取比例和贡献跳过比例作用于同视角的 Orin 分阶段实测时间，并使用 NCU memory-dependency stall share 区分访存与计算分量，最终归一化到权威 CUDA Event 端到端延迟。全部 138 个视角的冻结结果位于 `results/orin_bitgs_dataflow/`，六场景吞吐加速几何平均为 `1.300×`。
 
@@ -79,6 +79,7 @@ AGX Orin 上的软件数据流结果由 `baselines/orin_bitgs/runner.py` 生成�
 - 分层表示按 16 个 Morton 相邻高斯共享基准值，使用 8-bit 初始修正和四层 4-bit 修正。
 - Stage 4 的 RF-CAM 功能模型只预测首次加载范围，最终修正层数由 Stage 5 的输出舍入判定确定。
 - Stage 5 将 binary32 的 24-bit 有效数划分为六个 4-bit 段，并逐对角线联合传播未读取属性与未生成部分积的范围。数值验证允许首批预测不足时继续请求修正，并要求最终结果与完整有效数乘积逐比特一致。
+- CPC 对每个 Gaussian–tile 比较原对角早停工作量与完整部分积复用工作量。复用路径使用真实渲染采样得到的逐 digit 唯一值比例，并在全部有效对角线完成后执行一次精确舍入检查；工作量较高时回退原对角路径。
 - 聚合性能重放使用质量曲线确定的首批精度预算，并依据实测颜色与可见性块宽统计该预算内取消的修正层和部分积。功能验证使用全部四层修正检查最坏情况下的精确回退路径。
 - Challenge 2 探针同时保存最小矩形的两个操作数块宽。性能模型按照实测宽度重放到达该矩形边界所需的完整 MSB-first 对角线，不把矩形面积直接当作对角工作量，也不因丢失长宽信息引入额外的最坏形状膨胀。
 - CBRU 周期模型同时检查 DPPA、舍入比较和 GCU 吞吐。GCU 标量发射宽度由每个像素状态存储体的通道数与存储体数量共同派生。
