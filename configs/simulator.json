@@ -10,7 +10,6 @@
     "progressive_quality_views": "data/traces/complete_progressive_oracle.csv",
     "quality_report": "results/bitgs_simulator/quality.json",
     "precision_views": "data/traces/blend_precision_views.csv",
-    "precision_histograms": "data/traces/blend_precision_histogram_views.csv",
     "precision_block_pairs": "data/traces/blend_precision_block_pairs_views.csv",
     "partial_product_reuse_profiles": "data/traces/partial_product_reuse_profiles.csv"
   },
@@ -33,15 +32,6 @@
     "intersection_prefix_bytes_per_visible_gaussian": 8,
     "validity_mask_bytes_per_gaussian": 10
   },
-  "cuda_replay": {
-    "memory_window_bytes": 134217728,
-    "maximum_product_events": 1048576,
-    "warmup_iterations": 3,
-    "timed_iterations": 7,
-    "minimum_timed_duration_ms": 2.0,
-    "threads_per_block": 256,
-    "maximum_cuda_blocks": 4096
-  },
   "contracts": {
     "traffic_source": "measured_full_view_progressive_model_at_23_mantissa_bits",
     "dynamic_traffic_transform": "replace_full_precision_live_attributes_with_group_layer_bits_and_replace_radix_auxiliary_streams_with_fused_compaction_and_qisu_records",
@@ -50,8 +40,6 @@
     "coordinated_early_stop": "stage4_quality_selected_first_precision_range_with_stage5_per_diagonal_load_cancellation",
     "stage1_timing_scope": "one_time_scene_load_or_model_update_excluded_from_frame_metrics",
     "frame_timing_boundary": "layered_attribute_load_and_online_expansion_through_pixel_writeback",
-    "gpu_time_composition": "measured_cuda_service_rates_plus_measured_fixed_stage_time",
     "asic_time_composition": "cycle_level_stage_service_max_for_throughput_and_sum_for_latency"
   }
 }
-

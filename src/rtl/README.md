@@ -1,35 +1,32 @@
-# BitGS RTL
+# BitGS Chisel RTL
 
-This directory contains the Chisel RTL implementation and its verification environment. The toolchain is pinned to sbt 1.12.4, Scala 2.13.18, and Chisel 7.17.0. SystemVerilog generation uses native Linux AArch64 firtool 1.162.0, and simulations use Verilator.
+This directory contains the synthesizable Chisel RTL for BitGS (PPU, QISU, DBLU, CBRU, and CPC Partial-Product Reuse Control), its Verilator simulation harnesses, Ramulator 2.0 LPDDR5 backend, and Synopsys Design Compiler 28 nm synthesis flow.
 
-Run the complete toolchain check from the repository root:
+## Toolchain
+
+Pinned to sbt 1.12.4, Scala 2.13.18, Chisel 7.17.0, firtool 1.162.0, and Verilator 5.x.
+
+## Verification
+
+Run the end-to-end RTL verification from the repository root:
 
 ```bash
 make rtl-check
 ```
 
-The check locates `firtool` through `PATH`, compiles the Chisel sources, emits SystemVerilog under `.ae-build/rtl/`, lints the production modules with Verilator, runs all four end-to-end ablations, and verifies the functional and Ramulator2 DRAM backends. Tool-generated files are excluded from Git.
+This compiles the Chisel sources, checks the emitted architecture contract against `configs/hardware/bitgs_asic.json`, and runs:
 
-Production modules belong in `src/main/scala/bitgs/rtl`; Verilator and DRAM verification harnesses belong in `sim/`.
+1. **4-mode `BitGSTop` system simulation** (`sim/bitgs_top_system_test.cpp`): exercises PPU → QISU → DBLU → CBRU across `asic_base`, `asic_dynamic_loading`, `asic_bit_rendering`, and `asic_bitgs`, verifying bit-exact FP32 equivalence and identical RGB image output across all four modes.
+2. **4-mode `CBRU` steady-state throughput simulation** (`sim/cbru_throughput_test.cpp`): measures RTL early-stop throughput speedup (~2.93×) and partial-product block reduction (>97%).
+3. **`PartialProductReuseControl` simulation** (`sim/partial_product_reuse_control_test.cpp`): verifies the 2 KB synchronous 1R1W partial-product reuse table controller and work-conserving GCU/DPPA slice arbitration.
+4. **Ramulator 2.0 LPDDR5-6400 backend** (`sim/ramulator_backend_test.cpp`): verifies cycle-accurate LPDDR5 memory timing integration.
 
-The four ASIC ablations reuse the same parameterized sources and external
-interfaces. Chisel elaboration removes only the disabled mechanisms:
+## 28 nm Physical Area and Power (Table IV)
 
-- `asic_base`: complete refinement loading and conventional rendering
-- `asic_dynamic_loading`: dynamic loading only
-- `asic_bit_rendering`: complete refinement loading and bit rendering only
-- `asic_bitgs`: both mechanisms enabled
+To emit all production SystemVerilog blocks for Synopsys DC synthesis:
 
-The CPC partial-product reuse controller is emitted with
-`make -C src/rtl emit-cpc-reuse-control`. Its multiplier request/response
-interface reuses the fixed GCU-DPPA arithmetic fabric; the 2 KB synchronous
-1R1W product table remains a separate SRAM replacement boundary.
+```bash
+make rtl-emit-synthesis
+```
 
-`make rtl-emit-ablations` elaborates `BitGSTop` for all four modes. Each output
-contains the same fixed external interface and exactly one PPU, QISU, DBLU,
-and CBRU instance; no per-ablation RTL source trees are maintained.
-
-The PPU uses compact 32-task refinement queues and a sixteen-bank synchronous
-Projection State Buffer. Ready queues carry only Gaussian identifiers, state
-addresses, and layer counters; screen-space state and pending corrections stay
-in the replaceable SRAM boundary. `make rtl-emit-ppu` emits this hierarchy.
+The synthesis script lives in `dc/synthesize.tcl` (`tools/run_dc_synthesis.sh` and `tools/parse_dc_reports.py`). To regenerate the paper Table IV area/power report offline from the checked-in 28 nm DC summary and CACTI SRAM macros, run `make report-physical` from the repository root.

@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import torch
+import math
 
 from ..workload import WorkloadBatch
 from .records import ModuleResult
 from .spec import PpuSpec
 
 
-def _ceil_div_tensor(values: torch.Tensor, divisor: int) -> torch.Tensor:
-    return torch.div(values + divisor - 1, divisor, rounding_mode="floor")
+def _ceil_div(value: int, divisor: int) -> int:
+    return (value + divisor - 1) // divisor
 
 
 class ProgressiveProjectionUnit:
@@ -21,37 +21,48 @@ class ProgressiveProjectionUnit:
         dynamic_loading: bool,
         coordinated_early_stop: bool,
     ) -> ModuleResult:
-        coarse_batches = _ceil_div_tensor(workload.gaussians, self.spec.lanes)
-        coarse_cycles = coarse_batches * self.spec.coarse_batch_cycles
+        n = workload.view_count
+        coarse_batches = [_ceil_div(g, self.spec.lanes) for g in workload.gaussians]
+        coarse_cycles = [b * self.spec.coarse_batch_cycles for b in coarse_batches]
         if dynamic_loading:
-            group_count = _ceil_div_tensor(workload.gaussians, self.spec.group_size)
-            group_batches = _ceil_div_tensor(group_count, self.spec.lanes)
-            group_projection_cycles = group_batches * self.spec.coarse_batch_cycles
-            initial_correction_batches = _ceil_div_tensor(
-                workload.depth_valid_gaussians, self.spec.lanes
-            )
-            initial_correction_cycles = (
-                initial_correction_batches * self.spec.combined_refinement_batch_cycles
-            )
-            coarse_cycles = group_projection_cycles + initial_correction_cycles
+            group_count = [_ceil_div(g, self.spec.group_size) for g in workload.gaussians]
+            group_batches = [_ceil_div(c, self.spec.lanes) for c in group_count]
+            group_projection_cycles = [b * self.spec.coarse_batch_cycles for b in group_batches]
+            initial_correction_batches = [
+                _ceil_div(d, self.spec.lanes) for d in workload.depth_valid_gaussians
+            ]
+            initial_correction_cycles = [
+                b * self.spec.combined_refinement_batch_cycles
+                for b in initial_correction_batches
+            ]
+            coarse_cycles = [
+                gp + ic
+                for gp, ic in zip(group_projection_cycles, initial_correction_cycles, strict=True)
+            ]
             refinement_layers = (
                 workload.coordinated_refinement_layers
                 if coordinated_early_stop
                 else workload.required_refinement_layers
             )
-            refinement_tasks = torch.ceil(
-                workload.visible_gaussians.to(torch.float64) * refinement_layers
-            ).to(torch.int64)
-            refinement_batches = _ceil_div_tensor(refinement_tasks, self.spec.lanes)
-            refinement_cycles = refinement_batches * self.spec.combined_refinement_batch_cycles
-            service_cycles = torch.maximum(coarse_cycles, refinement_cycles)
+            refinement_tasks = [
+                math.ceil(float(v) * float(layer))
+                for v, layer in zip(workload.visible_gaussians, refinement_layers, strict=True)
+            ]
+            refinement_batches = [_ceil_div(t, self.spec.lanes) for t in refinement_tasks]
+            refinement_cycles = [
+                b * self.spec.combined_refinement_batch_cycles for b in refinement_batches
+            ]
+            service_cycles = [
+                max(c, r) for c, r in zip(coarse_cycles, refinement_cycles, strict=True)
+            ]
         else:
-            group_count = torch.zeros_like(workload.gaussians)
-            group_batches = torch.zeros_like(workload.gaussians)
-            group_projection_cycles = torch.zeros_like(workload.gaussians)
-            initial_correction_cycles = torch.zeros_like(workload.gaussians)
-            refinement_tasks = torch.zeros_like(workload.gaussians)
-            refinement_cycles = torch.zeros_like(workload.gaussians)
+            zeros = [0] * n
+            group_count = list(zeros)
+            group_batches = list(zeros)
+            group_projection_cycles = list(zeros)
+            initial_correction_cycles = list(zeros)
+            refinement_tasks = list(zeros)
+            refinement_cycles = list(zeros)
             service_cycles = coarse_cycles
         return ModuleResult(
             service_cycles=service_cycles,
@@ -65,4 +76,3 @@ class ProgressiveProjectionUnit:
                 "ppu_refinement_cycles": refinement_cycles,
             },
         )
-

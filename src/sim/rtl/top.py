@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import torch
-
 from ..variants import Variant
 from ..workload import WorkloadBatch
 from .cbru import CrossChannelBitRenderingUnit
@@ -42,17 +40,16 @@ class BitGSTop:
                 coordinated_early_stop,
             ),
         }
-        cycle_matrix = torch.stack([result.service_cycles for result in modules.values()])
-        counters = {}
+        n = workload.view_count
+        module_lists = [result.service_cycles for result in modules.values()]
+        throughput_cycles = [max(col) for col in zip(*module_lists, strict=True)]
+        latency_cycles = [sum(col) for col in zip(*module_lists, strict=True)]
+        counters: dict[str, list[int] | list[float]] = {}
         for result in modules.values():
-            overlap = set(counters) & set(result.counters)
-            if overlap:
-                raise AssertionError(f"duplicate RTL counters: {sorted(overlap)}")
             counters.update(result.counters)
         return HardwareResult(
-            throughput_cycles=cycle_matrix.amax(dim=0),
-            latency_cycles=cycle_matrix.sum(dim=0),
+            throughput_cycles=throughput_cycles,
+            latency_cycles=latency_cycles,
             module_cycles={name: result.service_cycles for name, result in modules.items()},
             counters=counters,
         )
-

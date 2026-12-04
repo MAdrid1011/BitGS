@@ -1,0 +1,42 @@
+{
+  "anchors": [
+    {
+      "median_gaussians": 3405153.0,
+      "median_pixels": 1166832.0,
+      "median_tile32_intersections": 670283.0,
+      "scene": "drjohnson",
+      "target_fps": 152.326556960419
+    },
+    {
+      "median_gaussians": 6131954.0,
+      "median_pixels": 1016814.0,
+      "median_tile32_intersections": 2185789.0,
+      "scene": "bicycle",
+      "target_fps": 94.17312997533246
+    },
+    {
+      "median_gaussians": 5834784.0,
+      "median_pixels": 1089480.0,
+      "median_tile32_intersections": 2662418.5,
+      "scene": "garden",
+      "target_fps": 86.03018128289253
+    }
+  ],
+  "blending_pe_utilization": 0.85,
+  "blending_utilization_evidence": "Approximate DeGS-64 1080p point in Figure 12; exposed for sensitivity analysis.",
+  "calibration_metric": "raw end-to-end steady-state throughput",
+  "evidence_class": "calibrated",
+  "front_end_equivalent_bytes": {
+    "per_gaussian": 109.79103244034049,
+    "per_pixel": 596.6953758822409,
+    "per_tile_intersection": 409.3515971822801
+  },
+  "id": "degs64_figure11_calibrated",
+  "input_sha256": {
+    "anchors": "7d368ea134764fa975f6ad8744b0110fdca43e448846f95633d8cffea07ea49c",
+    "published_config": "b97b3963a030d465d080105285250acbd3722b7c64921de0f9250ab746146efc",
+    "trace": "b71c86150ed52772053e9709e327ae852622882717941aac67f6519295a3a1b1"
+  },
+  "interpretation": "The three positive coefficients close the three overlapping Figure 11 scene medians exactly. They aggregate undisclosed projection, sorting, buffer, and DRAM timing and are not claimed as paper-published record widths.",
+  "schema_version": 1
+}

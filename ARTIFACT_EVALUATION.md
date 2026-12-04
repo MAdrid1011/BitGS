@@ -1,101 +1,78 @@
-# BitGS Artifact Evaluation
+# BitGS Artifact Evaluation Guide
 
-This repository is a self-contained artifact for the BitGS simulator and its frozen evaluation inputs. All paths are resolved from the repository root. The main evaluation does not require a DeGS checkout, the parent QuantGS workspace, or any machine-specific directory.
+## 1. Scope and Design
 
-## Claims and evaluation modes
+This artifact is self-contained and resolves all inputs relative to the repository root without external checkouts or machine-specific paths. It provides:
 
-The artifact exposes the eight GPU and ASIC ablations in `evaluation/ablations.json`. The full six-scene run covers 138 official test views. Frozen trace inputs, FP32 quality references, Orin measurements, and DeGS scene summaries are checksum-pinned. The committed formal results report:
+1. **Zero-dependency Architecture Simulator & Paper Evaluation Suite (`make reproduce`)**: Reproduces all six-scene 3DGS, 4DGS, resolution-scaling, sensitivity, energy/area-efficiency, and ablation results (**Tables I–IV, Figs. 7–19**) in pure Python 3.10+.
+2. **Synthesizable Chisel RTL, Verilator & Ramulator 2.0 Verification (`make rtl-check`)**: Compiles the parameterized Chisel RTL (`PPU`, `QISU`, `DBLU`, `CBRU`, `PartialProductReuseControl`), verifies the hardware parameter contract, runs bit-exact 4-mode `BitGSTop` system simulation, verifies CBRU steady-state bit-rendering throughput speedup (~2.93×) and partial-product reuse control in Verilator, and validates the Ramulator 2.0 LPDDR5-6400 backend.
+3. **28 nm Physical Area & Power Report (`make report-physical`)**: Combines the 28 nm Synopsys Design Compiler logic synthesis summary (`data/physical/dc_28nm_summary.json`, 10 blocks all closing 1.0 GHz timing with 0 violations) and CACTI SRAM macros (`configs/hardware/bitgs_physical_28nm.json`) to reproduce Table IV (`3.043 mm²`, `1186.8 mW`). Live DC synthesis scripts are preserved in `src/rtl/dc/synthesize.tcl` and `tools/run_dc_synthesis.sh`.
+4. **Optional Full-Scene Quality Re-Rendering (`make prepare-data && make quality`)**: Downloads the six official 30K 3DGS checkpoints and 138 ground-truth images (~7 GB) and re-renders paired FP32 vs. full-layer BitGS PSNR/SSIM/LPIPS on CUDA.
 
-- `3.057×` cross-scene median-FPS throughput over the plain ASIC configuration.
-- `1.843×` full BitGS throughput over technique 1 alone.
-- `2.474×` full BitGS throughput over DeGS and `7.009×` over AGX Orin.
-- `1.300×` counter-aligned Orin throughput for the BitGS software dataflow over native FP32.
-- `94.786 dB` equal-scene mean fidelity PSNR, `0.999999847` SSIM, and `4.78e-7` LPIPS-VGG over 138 views.
+## 2. Simulator Workflow (Default AE Path)
 
-`results/bitgs_simulator/` contains the formal evaluation, numerical validation, and quality reports. `make evaluate-asic` and `make evaluate-full` write fresh runs under ignored `results/runs/` so that the frozen reports are not overwritten accidentally.
+### Requirements
+- Python 3.10 or newer (standard library only; no GPU, CUDA, PyTorch, or network required).
 
-## Environment
+### Execution
 
-The tested environment uses Python 3.12, PyTorch 2.14.0 with CUDA 13.2, gsplat 1.5.3, torchvision 0.29.0, LPIPS 0.1.4, NumPy 2.5.5, and Pillow 13.0.0. A CUDA-capable system is required for GPU replay and rendering quality. The ASIC cycle model and CPU smoke test do not require CUDA. Debian and Ubuntu hosts must provide the `python3.12-venv` system package for the setup script.
+```bash
+make reproduce
+```
 
-Create a local environment from the repository root:
+Expected runtime: ~30–45 seconds on a multi-core CPU. All reproduced tables are written under `results/paper/`, with a consolidated human-readable summary in `results/paper/summary.md`.
+
+### Expected Key Numbers
+- **Fig. 7**: `BitGS` achieves **2.474×** geomean speedup over `DeGS-64` (1.985×–2.841×, every scene > 1.8×), **7.009×** over `AGX Orin` (5.204×–7.701×), **2.175×** over `DeGS-64 + SizeGS`, and `Orin + BitGS Dataflow` achieves **1.300×** over `AGX Orin`. P95 steady-state frame interval is **2.872–5.069 ms**.
+- **Fig. 9 & Table III**: System energy **20.975–36.323 mJ/frame** (**1.94×–2.81×** energy efficiency and **1.77×–2.54×** area efficiency vs. `DeGS-64`). On Bicycle: **222.598 FPS**, **7.426 W**, **29.975 FPS/W**, **73.146 FPS/mm²**.
+- **Table IV**: 28 nm / 1 GHz core die **3.043 mm²** and **1186.8 mW** (PPU 0.428 mm², QISU 0.007 mm², DBLU 0.052 mm², CBRU 2.087 mm², 43.25 KB CACTI SRAM 0.470 mm²).
+- **Fig. 10**: Iso-hardware ASIC ablation achieves **3.057×** steady-state (**3.332×** single-frame) speedup and reduces normalized DRAM reads from `0.350` (`+DBL`) to `0.319` (`BitGS`) via coordinated early-stop cancellation.
+- **Figs. 11–14**: RF-CAM hit rate **99.76%–99.91%**, Stage-4 speedup **9.84×–11.90×** vs. Reactive; worst DBL view `drjohnson` v29 (`1.521×` +DBL, `3.193×` BitGS). CBR reduces 4×4 partial-product blocks to **3.953–9.192/ch** (**74.5%–89.0%** reduction) with **5.45×–9.13×** Stage-5 speedup; worst CBR view `garden` v22 (`1.528×` marginal), Spearman ρ = **−0.929** (blocks), **−0.914** (reuse), **−0.182** (RGB spread).
+- **Figs. 15–17**: Sensitivity sweeps for RF-CAM (8–128 entries), DBLU window (8–128 entries), and Morton `(G, b)` configurations on Bicycle and DrJohnson confirm `(32 entries, G=16, 4b)` as the knee point.
+- **Fig. 18 (4DGS)**: **8.17×** geomean vs. Orin (6.78×–11.47×), **3.33×** vs. QI-4DGS, **2.38×** vs. GSPIM.
+- **Fig. 19 (4K)**: **146.15–244.50 FPS** (**3.78×–6.62×** vs. DeGS-64, **8.34×–25.01×** vs. Orin).
+
+## 3. RTL & Physical Verification Workflow
+
+### Offline Physical Report (Table IV)
+
+```bash
+make report-physical
+```
+
+Rebuilds `results/bitgs_rtl/physical.{json,md}` directly from `data/physical/dc_28nm_summary.json` and `configs/hardware/bitgs_physical_28nm.json`. Users with Synopsys DC and a 28 nm PDK can emit production SystemVerilog (`make rtl-emit-synthesis`), run `tools/run_dc_synthesis.sh`, and pass `--dc-root <dir>` to `tools/report_physical.py`.
+
+### Verilator & Ramulator 2.0 Verification
+
+Requires Java 17, sbt 1.12.4, firtool 1.162.0, Verilator 5.x, and CMake (see `environment/README.md` or run `make rtl-setup`).
+
+```bash
+make rtl-check
+```
+
+This verifies:
+- Chisel compilation and architecture parameter contract match (`configs/hardware/bitgs_asic.json`);
+- 4-mode `BitGSTop` system-level Verilator simulation (`asic_base`, `asic_dynamic_loading`, `asic_bit_rendering`, `asic_bitgs`) producing bit-exact identical RGB PPM images;
+- 4-mode `CrossChannelBitRenderingUnit` steady-state throughput simulation demonstrating **2.928×** RTL cycle speedup (811 → 277 cycles) and **97.2%** partial-product block reduction (13,824 → 384 blocks);
+- `PartialProductReuseControl` Verilator unit verification;
+- Ramulator 2.0 LPDDR5-6400 CTest suite.
+
+Results are recorded in `results/bitgs_rtl/evaluation.json`.
+
+## 4. Optional Rendering Quality & Hardware Baselines
+
+The committed `results/bitgs_simulator/quality.json` records paired FP32 vs. full-layer BitGS rendering quality across all 138 official views (`94.786 dB` equal-scene fidelity PSNR, worst view `77.133 dB`). To re-render from scratch on a CUDA GPU:
 
 ```bash
 ./tools/setup_env.sh
 source .venv/bin/activate
-```
-
-PyTorch wheel availability is platform-specific. Set `BITGS_TORCH_INDEX_URL` before running the setup script when the platform requires a dedicated PyTorch wheel index. The script creates only `.venv/` and `.ae-build/`, both ignored by Git.
-
-## Frozen-input verification and smoke test
-
-Run the portability, checksum, view-coverage, and configured-path checks:
-
-```bash
-make verify
-```
-
-Run a CPU numerical validation and one-view ASIC evaluation:
-
-```bash
-make smoke
-```
-
-The smoke outputs are written to `.ae-build/smoke/`. A successful run prints no monotonicity or bitwise-equivalence errors.
-
-## Performance evaluation
-
-The complete ASIC evaluation is deterministic and uses the committed per-view traces:
-
-```bash
-make evaluate-asic
-```
-
-The complete GPU and ASIC evaluation compiles the CUDA replay extension in the standard PyTorch extension cache and then measures the local GPU:
-
-```bash
-make evaluate-full
-```
-
-ASIC results reproduce the configured cycle model. GPU replay values are machine-dependent because the CUDA service rates are calibrated on the evaluation GPU. P95 steady-state frame interval is computed across official camera views within each scene; it is a workload-tail metric rather than repeated-run timing jitter.
-
-The CPC path uses the checksum-pinned per-digit Gaussian–tile reuse profiles in `data/traces/partial_product_reuse_profiles.csv`. The evaluator combines each scene profile with every official view's measured operand-width histogram, then selects the lower-work CPC reuse or diagonal early-stop path per view.
-
-Reproduce the counter-aligned AGX Orin software-dataflow projection from the frozen 138-view traces and authoritative Orin measurements:
-
-```bash
-make evaluate-orin-bitgs
-```
-
-This run writes `results/orin_bitgs_dataflow/` and records input and implementation fingerprints. It preserves FP32 FMA for contributions that remain active on the GPU and applies the measured contribution skip fraction, while the ASIC-only diagonal partial-product schedule remains in the ASIC evaluation.
-
-Stage 1 converts the source Gaussian model into the layered representation once when a scene is loaded or updated. Frame timing starts with layered-attribute loading and online expansion and ends after pixel writeback, so the one-time transform is not amortized into steady-state FPS or model-resident single-frame latency. The same boundary is recorded in the simulator and RTL evaluation JSON files under `timing_scope` and `methodology`.
-
-## Dataset preparation and quality evaluation
-
-Raw checkpoints and ground-truth images are intentionally excluded from Git. Their sources, ZIP-member offsets, expected sizes, CRC32 values, and SHA-256 hashes are committed under `datasets/manifests/`. Prepare all required files with:
-
-```bash
 make prepare-data
 make verify-data
-```
-
-The downloader requests only the selected ZIP members with HTTP Range, streams decompression into `datasets/cache/`, verifies every output, and never retains the multi-gigabyte source archives. It skips files that already match their pins. Subsets can be prepared without changing configuration:
-
-```bash
-python3.12 tools/prepare_datasets.py --scenes drjohnson --components models ground-truth
-```
-
-The full dataset cache requires approximately 7 GB for checkpoints plus the 138 ground-truth images. Run the formal rendering-quality path with:
-
-```bash
 make quality
 ```
 
-The first LPIPS invocation may populate PyTorch's standard user cache with VGG16 weights. The quality evaluator verifies the downloaded VGG16 and packaged LPIPS weight hashes against `data/quality/fp32_quality_manifest.json` before reporting metrics.
+## 5. Timing & Evidence Boundaries
 
-## Baselines
-
-The main comparison reads the checksum-pinned, paper-reported DeGS results in `data/baselines/degs/`. DeGS is a read-only reference: this artifact contains no DeGS RTL, source entry point, calibration run, or synthesis step.
-
-The AGX Orin reproduction is platform-specific. After preparing the dataset on an AGX Orin in MAXN mode, run `tools/run_orin_baseline.sh`. The runner records frequencies, temperatures, per-view samples, source fingerprints, and input pins.
+- **Stage 1 transform**: One-time Morton grouping and hierarchical conversion at scene load or dynamic frame deformation (excluded from static 3DGS steady-state frame intervals; explicitly included as an active per-frame GTU stage in Fig. 18 4DGS and amortized in Fig. 8 S1).
+- **Verilator vs. whole-scene cycle model**: Whole-scene 138-view metrics use the production-parameter cycle model (`PPU`, `QISU`, `DBLU`, `CBRU`) whose parameter contract is checked against Chisel; Verilator exercises verification-capacity `BitGSTop` end-to-end and scaled `CBRU` steady-state throughput.
+- **Baselines**: `DeGS-64`, `SizeGS`, and `AGX Orin` per-view/per-scene tables under `data/baselines/` and `results/orin_authoritative/` are frozen read-only references.

@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "provenance": "Synopsys Design Compiler 28 nm (TT 0.8 V 25 C NLDM) post-synthesis area, power, and timing closure at 1.0 GHz",
+  "timing": {
+    "cbru_control": {
+      "critical_path_ns": 0.9208,
+      "logic_levels": 16,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "cpc_reuse_control": {
+      "critical_path_ns": 0.8771,
+      "logic_levels": 21,
+      "slack_ns": 0.0039,
+      "violating_paths": 0
+    },
+    "dblu": {
+      "critical_path_ns": 0.9224,
+      "logic_levels": 36,
+      "slack_ns": 0.0001,
+      "violating_paths": 0
+    },
+    "dppa_compact": {
+      "critical_path_ns": 0.9258,
+      "logic_levels": 45,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "dppa_dedicated": {
+      "critical_path_ns": 0.9235,
+      "logic_levels": 39,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "dppa_gcu_shared": {
+      "critical_path_ns": 0.925,
+      "logic_levels": 38,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "fp32_add": {
+      "critical_path_ns": 0.8768,
+      "logic_levels": 49,
+      "slack_ns": 0.0002,
+      "violating_paths": 0
+    },
+    "fp32_fma": {
+      "critical_path_ns": 0.9235,
+      "logic_levels": 38,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "ppu_control": {
+      "critical_path_ns": 0.9196,
+      "logic_levels": 45,
+      "slack_ns": 0.0,
+      "violating_paths": 0
+    },
+    "qisu": {
+      "critical_path_ns": 0.9244,
+      "logic_levels": 36,
+      "slack_ns": 0.0008,
+      "violating_paths": 0
+    }
+  },
+  "logic_blocks": {
+    "PPU": {
+      "area_mm2": 0.42786751880000007,
+      "power_mw": 162.543,
+      "children": [
+        {"component": "GTU (16-lane)", "area_mm2": 0.0720301679, "power_mw": 31.05},
+        {"component": "CoPU (16-lane)", "area_mm2": 0.08902832390000001, "power_mw": 48.525999999999996},
+        {"component": "PRU (16-lane)", "area_mm2": 0.0890280719, "power_mw": 49.343999999999994},
+        {"component": "Ready Queues (3\u00d732-entry)", "area_mm2": 0.06935947170000001, "power_mw": 10.763},
+        {"component": "Projection State Access Logic", "area_mm2": 0.09843119530000001, "power_mw": 19.176},
+        {"component": "Task Packer", "area_mm2": 0.006666030000000045, "power_mw": 3.4700000000000273},
+        {"component": "Completion Compactor", "area_mm2": 0.0033242581, "power_mw": 0.214}
+      ]
+    },
+    "QISU": {
+      "area_mm2": 0.006644736,
+      "power_mw": 3.244,
+      "children": [
+        {"component": "Root Register File (3\u00d796-bit)", "area_mm2": 0.0007990919999999999, "power_mw": 0.743},
+        {"component": "Interval Decision Unit", "area_mm2": 0.003783906, "power_mw": 1.415},
+        {"component": "Monotonic Heap Controller", "area_mm2": 0.0020617380000000005, "power_mw": 1.0860000000000003}
+      ]
+    },
+    "DBLU": {
+      "area_mm2": 0.0517599179,
+      "power_mw": 33.976,
+      "children": [
+        {"component": "RF-CAM (32-entry, 128 B)", "area_mm2": 0.005555626250447227, "power_mw": 3.646797853309481},
+        {"component": "RRM (32-entry)", "area_mm2": 0.030278163064937386, "power_mw": 19.87504830053667},
+        {"component": "RBG (32-entry)", "area_mm2": 0.01592612858461539, "power_mw": 10.45415384615385}
+      ]
+    },
+    "CBRU": {
+      "area_mm2": 2.0865103484,
+      "power_mw": 963.021,
+      "children": [
+        {"component": "GCU (6-lane, reconfigurable)", "area_mm2": 0.20241849599999995, "power_mw": 140.10199999999998},
+        {"component": "DPPA Array (\u00d746 resident)", "area_mm2": 1.6895276936, "power_mw": 765.914},
+        {"component": "CPC Compaction Network", "area_mm2": 0.19456415880000003, "power_mw": 57.005}
+      ]
+    }
+  }
+}

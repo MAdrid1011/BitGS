@@ -23,7 +23,7 @@ _DYNAMIC_VALIDATION_STREAMS = 4
 
 
 @torch.inference_mode()
-def validate_core(device: str = "cuda") -> dict[str, object]:
+def validate_core(device: str = "cpu") -> dict[str, object]:
     simulator = SimulatorSpec.load()
     hardware = HardwareSpec.load()
     if simulator.color_channels != hardware.cbru.color_channels:
@@ -146,9 +146,23 @@ def validate_core(device: str = "cuda") -> dict[str, object]:
 
     top = BitGSTop(hardware)
     asic = {variant.id: top.evaluate(workload, variant) for variant in variants if variant.backend == "asic"}
-    if not bool((asic["asic_bitgs"].throughput_cycles <= asic["asic_dynamic_loading"].throughput_cycles).all()):
+    if not all(
+        a <= b
+        for a, b in zip(
+            asic["asic_bitgs"].throughput_cycles,
+            asic["asic_dynamic_loading"].throughput_cycles,
+            strict=True,
+        )
+    ):
         raise AssertionError("complete ASIC is slower than technique 1")
-    if not bool((asic["asic_bitgs"].throughput_cycles <= asic["asic_bit_rendering"].throughput_cycles).all()):
+    if not all(
+        a <= b
+        for a, b in zip(
+            asic["asic_bitgs"].throughput_cycles,
+            asic["asic_bit_rendering"].throughput_cycles,
+            strict=True,
+        )
+    ):
         raise AssertionError("complete ASIC is slower than technique 2")
     return {
         "views": workload.view_count,

@@ -2,19 +2,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import torch
-
 
 @dataclass(frozen=True)
 class ModuleResult:
-    service_cycles: torch.Tensor
-    counters: dict[str, torch.Tensor]
+    service_cycles: list[int]
+    counters: dict[str, list[int] | list[float]]
 
 
 @dataclass(frozen=True)
 class HardwareResult:
-    throughput_cycles: torch.Tensor
-    latency_cycles: torch.Tensor
-    module_cycles: dict[str, torch.Tensor]
-    counters: dict[str, torch.Tensor]
-
+    throughput_cycles: list[int]
+    latency_cycles: list[int]
+    module_cycles: dict[str, list[int]]
+    counters: dict[str, list[int] | list[float]]

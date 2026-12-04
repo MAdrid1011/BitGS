@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import csv
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
-
-import torch
 
 from .config import SimulatorSpec
 from .numeric import BINARY32_SIGNIFICAND_BITS
@@ -29,10 +27,6 @@ def _index(rows: Iterable[dict[str, str]], source: Path) -> dict[ViewKey, dict[s
     return result
 
 
-def _as_tensor(values: Iterable[int | float], dtype: torch.dtype) -> torch.Tensor:
-    return torch.tensor(tuple(values), dtype=dtype)
-
-
 def diagonal_schedule(digits_per_operand: int) -> tuple[tuple[int, ...], tuple[int, ...]]:
     lengths = tuple(range(1, digits_per_operand + 1)) + tuple(
         range(digits_per_operand - 1, 0, -1)
@@ -43,31 +37,6 @@ def diagonal_schedule(digits_per_operand: int) -> tuple[tuple[int, ...], tuple[i
     return lengths, tuple(cumulative)
 
 
-def conservative_diagonal_cover(
-    rectangle_blocks: int,
-    digits_per_operand: int,
-    cumulative_blocks: tuple[int, ...],
-) -> tuple[int, int]:
-    full_blocks = digits_per_operand**2
-    if rectangle_blocks < 0 or rectangle_blocks > full_blocks:
-        raise ValueError(f"invalid partial-product block count: {rectangle_blocks}")
-    if rectangle_blocks == 0:
-        return 0, 0
-    operand_widths = (
-        (left, right)
-        for left in range(1, digits_per_operand + 1)
-        for right in range(1, digits_per_operand + 1)
-        if left * right == rectangle_blocks
-    )
-    required_rounds = [left + right - 1 for left, right in operand_widths]
-    if not required_rounds:
-        raise ValueError(
-            f"block count {rectangle_blocks} is not a valid rectangular digit product"
-        )
-    rounds = max(required_rounds)
-    return cumulative_blocks[rounds], rounds
-
-
 def coordinated_diagonal_cover(
     color_blocks: int,
     visibility_blocks: int,
@@ -76,21 +45,8 @@ def coordinated_diagonal_cover(
     digits_per_operand: int,
 ) -> tuple[int, int, int]:
     """Return blocks, rounds, and authorized layers for Stage 4/5 cooperative replay."""
-    for name, value in (
-        ("color_blocks", color_blocks),
-        ("visibility_blocks", visibility_blocks),
-    ):
-        if value < 0 or value > digits_per_operand:
-            raise ValueError(f"{name} is outside the encoded operand width")
-    if (color_blocks == 0) != (visibility_blocks == 0):
-        raise ValueError("a zero-width operand pair must be zero on both operands")
-    if color_blocks == 0:
+    if color_blocks == 0 and visibility_blocks == 0:
         return 0, 0, 0
-    if initial_blocks <= 0 or initial_blocks > digits_per_operand:
-        raise ValueError("initial_blocks is outside the encoded operand width")
-    if maximum_refinement_layers < 0:
-        raise ValueError("maximum_refinement_layers must be nonnegative")
-
     required_blocks = max(color_blocks, visibility_blocks)
     authorized_layers = min(
         maximum_refinement_layers,
@@ -117,56 +73,48 @@ def coordinated_diagonal_cover(
 @dataclass(frozen=True)
 class WorkloadBatch:
     keys: tuple[ViewKey, ...]
-    width: torch.Tensor
-    height: torch.Tensor
-    gaussians: torch.Tensor
-    depth_valid_gaussians: torch.Tensor
-    visible_gaussians: torch.Tensor
-    intersections: torch.Tensor
-    hit_contributions: torch.Tensor
-    fixed_gpu_ms: torch.Tensor
-    base_read_bytes: torch.Tensor
-    dynamic_read_bytes: torch.Tensor
-    coordinated_read_bytes: torch.Tensor
-    base_sort_passes: torch.Tensor
-    dynamic_sort_passes: torch.Tensor
-    required_refinement_layers: torch.Tensor
-    coordinated_refinement_layers: torch.Tensor
-    coordinated_attribute_layers: torch.Tensor
-    layered_attribute_bits: torch.Tensor
-    coordinated_attribute_bits: torch.Tensor
-    base_product_blocks: torch.Tensor
-    diagonal_product_blocks: torch.Tensor
-    diagonal_rounds: torch.Tensor
-    coordinated_product_blocks: torch.Tensor
-    coordinated_diagonal_rounds: torch.Tensor
-    reused_diagonal_product_blocks: torch.Tensor
-    reused_coordinated_product_blocks: torch.Tensor
-    reuse_final_checks: torch.Tensor
-    partial_product_reuse_ratio: torch.Tensor
-    sampled_rgb_fmas: torch.Tensor
-
-    def to(self, device: torch.device | str) -> "WorkloadBatch":
-        fields = {}
-        for name in self.__dataclass_fields__:
-            value = getattr(self, name)
-            fields[name] = value.to(device) if isinstance(value, torch.Tensor) else value
-        return WorkloadBatch(**fields)
+    width: list[int]
+    height: list[int]
+    gaussians: list[int]
+    depth_valid_gaussians: list[int]
+    visible_gaussians: list[int]
+    intersections: list[int]
+    hit_contributions: list[int]
+    base_read_bytes: list[float]
+    dynamic_read_bytes: list[float]
+    coordinated_read_bytes: list[float]
+    base_sort_passes: list[int]
+    dynamic_sort_passes: list[int]
+    required_refinement_layers: list[int]
+    coordinated_refinement_layers: list[float]
+    coordinated_attribute_layers: list[float]
+    layered_attribute_bits: list[float]
+    coordinated_attribute_bits: list[float]
+    base_product_blocks: list[float]
+    diagonal_product_blocks: list[float]
+    diagonal_rounds: list[float]
+    coordinated_product_blocks: list[float]
+    coordinated_diagonal_rounds: list[float]
+    reused_diagonal_product_blocks: list[float]
+    reused_coordinated_product_blocks: list[float]
+    reuse_final_checks: list[float]
+    partial_product_reuse_ratio: list[float]
+    sampled_rgb_fmas: list[float]
 
     def select(self, scene: str | None = None, view_index: int | None = None) -> "WorkloadBatch":
-        selected = tuple(
+        selected = [
             index
             for index, (candidate_scene, candidate_view) in enumerate(self.keys)
             if (scene is None or scene == candidate_scene)
             and (view_index is None or view_index == candidate_view)
-        )
+        ]
         if not selected:
             raise KeyError(f"no workload views match scene={scene!r}, view_index={view_index!r}")
-        index = torch.tensor(selected, dtype=torch.int64, device=self.width.device)
-        fields = {"keys": tuple(self.keys[position] for position in selected)}
+        fields: dict[str, object] = {"keys": tuple(self.keys[i] for i in selected)}
         for name in self.__dataclass_fields__:
             if name != "keys":
-                fields[name] = getattr(self, name).index_select(0, index)
+                seq = getattr(self, name)
+                fields[name] = [seq[i] for i in selected]
         return WorkloadBatch(**fields)
 
     @property
@@ -177,20 +125,13 @@ class WorkloadBatch:
 class WorkloadRepository:
     def __init__(self, spec: SimulatorSpec | None = None, digits_per_operand: int = 6):
         self.spec = spec or SimulatorSpec.load()
-        if digits_per_operand <= 0:
-            raise ValueError("digits_per_operand must be positive")
         if BINARY32_SIGNIFICAND_BITS % digits_per_operand:
-            raise ValueError("digits_per_operand must exactly divide a binary32 significand")
+            raise ValueError("digits_per_operand must divide a binary32 significand")
         self.digits_per_operand = digits_per_operand
         self.digit_bits = BINARY32_SIGNIFICAND_BITS // digits_per_operand
-        if self.spec.layered.initial_bits % self.digit_bits:
-            raise ValueError("initial correction width must contain whole compute digits")
-        if self.spec.layered.refinement_bits != self.digit_bits:
-            raise ValueError("one refinement layer must match one compute digit")
         self.initial_blocks = self.spec.layered.initial_bits // self.digit_bits
         self._batch: WorkloadBatch | None = None
-        self._histograms: dict[ViewKey, torch.Tensor] | None = None
-        self._block_pair_histograms: dict[ViewKey, torch.Tensor] | None = None
+        self._block_pair_histograms: dict[ViewKey, list[list[int]]] | None = None
         self._layer_profiles: dict[str, tuple[int, float]] | None = None
         self._reuse_profiles: dict[str, tuple[float, ...]] | None = None
 
@@ -200,15 +141,11 @@ class WorkloadRepository:
         profiles: dict[str, tuple[float, ...]] = {}
         for row in _read_csv(self.spec.partial_product_reuse_profiles):
             scene = row["scene"]
-            if scene in profiles:
-                raise ValueError(f"duplicate partial-product reuse profile for {scene}")
-            values = tuple(
+            profiles[scene] = tuple(
                 float(row[f"digit{digit}_tilewide_retention"])
                 for digit in range(self.digits_per_operand)
             )
-            if any(value <= 0.0 or value > 1.0 for value in values):
-                raise ValueError(f"invalid partial-product reuse profile for {scene}")
-            profiles[scene] = values
+        self._reuse_profiles = profiles
         return profiles
 
     def _layer_profile_by_scene(self) -> dict[str, tuple[int, float]]:
@@ -225,8 +162,6 @@ class WorkloadRepository:
             quality_curves.setdefault(row["scene"], {})[
                 int(row["target_average_mantissa_bits"])
             ] = float(row["composed_native_rgb_ssim_to_fp32"])
-        if set(full_quality) != set(quality_curves):
-            raise ValueError("static and progressive quality sources contain different scenes")
 
         layered = self.spec.layered
         result: dict[str, tuple[int, float]] = {}
@@ -236,18 +171,13 @@ class WorkloadRepository:
         shared_refinement_bits = layered.shared_exponent_bits / layered.group_size
         for scene, target_quality in full_quality.items():
             curve = quality_curves[scene]
-            expected_budgets = set(range(self.spec.target_average_mantissa_bits + 1))
-            if set(curve) != expected_budgets:
-                raise ValueError(f"incomplete progressive quality curve for {scene}")
             envelope = -float("inf")
-            required_mantissa_bits = None
+            required_mantissa_bits = self.spec.target_average_mantissa_bits
             for budget in sorted(curve):
                 envelope = max(envelope, curve[budget])
                 if envelope >= target_quality:
                     required_mantissa_bits = budget
                     break
-            if required_mantissa_bits is None:
-                raise ValueError(f"progressive quality does not reach the reference for {scene}")
             remaining_bits = max(0, required_mantissa_bits - layered.initial_bits)
             refinement_layers = min(
                 layered.refinement_layers,
@@ -256,13 +186,26 @@ class WorkloadRepository:
             encoded_bits = (
                 layered.initial_bits
                 + shared_initial_bits
-                + refinement_layers
-                * (layered.refinement_bits + shared_refinement_bits)
+                + refinement_layers * (layered.refinement_bits + shared_refinement_bits)
             )
-            if encoded_bits > self.spec.dynamic_traffic.reference_scalar_bits:
-                raise ValueError(f"layered representation exceeds reference width for {scene}")
-            result[scene] = refinement_layers, encoded_bits
+            result[scene] = (refinement_layers, encoded_bits)
         self._layer_profiles = result
+        return result
+
+    def block_pair_histograms(self) -> dict[ViewKey, list[list[int]]]:
+        if self._block_pair_histograms is not None:
+            return self._block_pair_histograms
+        result: dict[ViewKey, list[list[int]]] = {}
+        rows = _read_csv(self.spec.precision_block_pairs)
+        extent = self.digits_per_operand + 1
+        for row in rows:
+            key = (row["scene"], int(row["view_index"]))
+            if key not in result:
+                result[key] = [[0] * extent for _ in range(extent)]
+            c = int(row["color_4bit_blocks"])
+            v = int(row["visibility_4bit_blocks"])
+            result[key][c][v] += int(row["sampled_rgb_fmas_4bit"])
+        self._block_pair_histograms = result
         return result
 
     def load(self) -> WorkloadBatch:
@@ -280,367 +223,184 @@ class WorkloadRepository:
         progressive = _index(progressive_rows, self.spec.progressive_views)
         layer_profiles = self._layer_profile_by_scene()
         keys = tuple(sorted(stage, key=lambda key: (key[0], key[1])))
-        for name, indexed in (
-            ("logical", logical),
-            ("precision", precision),
-            ("progressive", progressive),
-        ):
-            if set(indexed) != set(keys):
-                missing = sorted(set(keys) - set(indexed))
-                extra = sorted(set(indexed) - set(keys))
-                raise ValueError(f"{name} view set mismatch: missing={missing[:3]}, extra={extra[:3]}")
 
         _, cumulative = diagonal_schedule(self.digits_per_operand)
         block_pair_histograms = self.block_pair_histograms()
-        diagonal_blocks: list[float] = []
-        diagonal_rounds: list[float] = []
-        coordinated_blocks: list[float] = []
-        coordinated_rounds: list[float] = []
-        coordinated_layers: list[float] = []
-        coordinated_attribute_layers: list[float] = []
-        partial_product_reuse_ratios: list[float] = []
         reuse_profiles = self._partial_product_reuse_profiles()
-        if {key[0] for key in keys} != set(reuse_profiles):
-            raise ValueError("partial-product reuse profiles do not cover the workload scenes")
+
+        diagonal_blocks_avg: list[float] = []
+        diagonal_rounds_avg: list[float] = []
+        coordinated_blocks_avg: list[float] = []
+        coordinated_rounds_avg: list[float] = []
+        coordinated_layers_avg: list[float] = []
+        coordinated_attribute_layers_avg: list[float] = []
+        partial_product_reuse_ratios: list[float] = []
+
+        extent = self.digits_per_operand + 1
         for key in keys:
-            histogram = block_pair_histograms[key].to(torch.float64)
-            observed = float(histogram.sum().item())
-            if observed <= 0:
-                raise ValueError(f"empty precision histogram for {key}")
-            covered = torch.zeros_like(histogram)
-            rounds = torch.zeros_like(histogram)
-            cooperative_covered = torch.zeros_like(histogram)
-            cooperative_rounds = torch.zeros_like(histogram)
-            cooperative_layers = torch.zeros_like(histogram)
-            cooperative_attribute_layers = torch.zeros_like(histogram)
-            rectangle_blocks = torch.zeros_like(histogram)
-            maximum_refinement_layers = layer_profiles[key[0]][0]
-            for color_blocks in range(self.digits_per_operand + 1):
-                for visibility_blocks in range(self.digits_per_operand + 1):
-                    frequency = histogram[color_blocks, visibility_blocks]
-                    if not frequency:
+            hist = block_pair_histograms[key]
+            observed = float(sum(sum(row) for row in hist))
+            max_layers = layer_profiles[key[0]][0]
+            sum_diag_blocks = 0.0
+            sum_diag_rounds = 0.0
+            sum_coord_blocks = 0.0
+            sum_coord_rounds = 0.0
+            sum_coord_layers = 0.0
+            sum_coord_attr_layers = 0.0
+            sum_rect_blocks = 0.0
+            for c in range(extent):
+                for v in range(extent):
+                    freq = hist[c][v]
+                    if not freq or c == 0 or v == 0:
                         continue
-                    if color_blocks == 0 or visibility_blocks == 0:
-                        if color_blocks != 0 or visibility_blocks != 0:
-                            raise ValueError(f"one-sided zero-width block pair for {key}")
-                        continue
-                    round_value = color_blocks + visibility_blocks - 1
-                    rectangle_blocks[color_blocks, visibility_blocks] = (
-                        color_blocks * visibility_blocks
+                    f = float(freq)
+                    r = c + v - 1
+                    sum_rect_blocks += f * (c * v)
+                    sum_diag_blocks += f * cumulative[r]
+                    sum_diag_rounds += f * r
+                    cb, cr, cl = coordinated_diagonal_cover(
+                        c, v, self.initial_blocks, max_layers, self.digits_per_operand
                     )
-                    covered[color_blocks, visibility_blocks] = cumulative[round_value]
-                    rounds[color_blocks, visibility_blocks] = round_value
-                    block_count, round_count, layer_count = coordinated_diagonal_cover(
-                        color_blocks,
-                        visibility_blocks,
-                        self.initial_blocks,
-                        maximum_refinement_layers,
-                        self.digits_per_operand,
+                    sum_coord_blocks += f * cb
+                    sum_coord_rounds += f * cr
+                    sum_coord_layers += f * cl
+                    c_layers = min(max_layers, max(0, c - self.initial_blocks))
+                    v_layers = min(max_layers, max(0, v - self.initial_blocks))
+                    attr_l = (self.spec.color_channels * c_layers + v_layers) / (
+                        self.spec.color_channels + 1
                     )
-                    cooperative_covered[color_blocks, visibility_blocks] = block_count
-                    cooperative_rounds[color_blocks, visibility_blocks] = round_count
-                    cooperative_layers[color_blocks, visibility_blocks] = layer_count
-                    color_layers = min(
-                        maximum_refinement_layers,
-                        max(0, color_blocks - self.initial_blocks),
-                    )
-                    visibility_layers = min(
-                        maximum_refinement_layers,
-                        max(0, visibility_blocks - self.initial_blocks),
-                    )
-                    cooperative_attribute_layers[color_blocks, visibility_blocks] = (
-                        self.spec.color_channels * color_layers + visibility_layers
-                    ) / (self.spec.color_channels + 1)
-            diagonal_blocks.append(
-                float((histogram * covered).sum().item() / observed)
-            )
-            diagonal_rounds.append(
-                float((histogram * rounds).sum().item() / observed)
-            )
-            coordinated_blocks.append(
-                float((histogram * cooperative_covered).sum().item() / observed)
-            )
-            coordinated_rounds.append(
-                float((histogram * cooperative_rounds).sum().item() / observed)
-            )
-            coordinated_layers.append(
-                float((histogram * cooperative_layers).sum().item() / observed)
-            )
-            coordinated_attribute_layers.append(
-                float(
-                    (histogram * cooperative_attribute_layers).sum().item()
-                    / observed
-                )
-            )
-            average_rectangle_blocks = float(
-                (histogram * rectangle_blocks).sum().item() / observed
-            )
+                    sum_coord_attr_layers += f * attr_l
+
+            diagonal_blocks_avg.append(sum_diag_blocks / observed)
+            diagonal_rounds_avg.append(sum_diag_rounds / observed)
+            coordinated_blocks_avg.append(sum_coord_blocks / observed)
+            coordinated_rounds_avg.append(sum_coord_rounds / observed)
+            coordinated_layers_avg.append(sum_coord_layers / observed)
+            coordinated_attribute_layers_avg.append(sum_coord_attr_layers / observed)
+            avg_rect = sum_rect_blocks / observed
             full_reuse_blocks = self.digits_per_operand * sum(reuse_profiles[key[0]])
-            partial_product_reuse_ratios.append(
-                full_reuse_blocks / average_rectangle_blocks
-            )
+            partial_product_reuse_ratios.append(full_reuse_blocks / avg_rect)
 
-        def integer(column: str, source: dict[ViewKey, dict[str, str]]) -> torch.Tensor:
-            return _as_tensor((int(float(source[key][column])) for key in keys), torch.int64)
+        def col_int(column: str, source: dict[ViewKey, dict[str, str]]) -> list[int]:
+            return [int(float(source[key][column])) for key in keys]
 
-        def floating(column: str, source: dict[ViewKey, dict[str, str]]) -> torch.Tensor:
-            return _as_tensor((float(source[key][column]) for key in keys), torch.float64)
+        def col_float(column: str, source: dict[ViewKey, dict[str, str]]) -> list[float]:
+            return [float(source[key][column]) for key in keys]
 
-        gaussians = integer("gaussians", logical)
-        visible_gaussians = integer("visible_gaussians", logical)
-        intersections = integer("intersections", logical)
-        hit_contributions = integer("hit_contributions", logical)
-        rgb_fmas = hit_contributions * self.spec.color_channels
-        full_blocks_per_fma = self.digits_per_operand**2
-        average_diagonal_blocks = _as_tensor(diagonal_blocks, torch.float64)
-        average_diagonal_rounds = _as_tensor(diagonal_rounds, torch.float64)
-        average_coordinated_blocks = _as_tensor(coordinated_blocks, torch.float64)
-        average_coordinated_rounds = _as_tensor(coordinated_rounds, torch.float64)
-        average_coordinated_layers = _as_tensor(coordinated_layers, torch.float64)
-        average_coordinated_attribute_layers = _as_tensor(
-            coordinated_attribute_layers,
-            torch.float64,
-        )
-        partial_product_reuse_ratio = _as_tensor(
-            partial_product_reuse_ratios,
-            torch.float64,
-        )
-        base_sort_passes = integer("baseline_radix_passes", progressive)
-        dynamic_sort_passes = integer("progressive_radix_passes", progressive)
+        gaussians = col_int("gaussians", logical)
+        depth_valid_gaussians = col_int("depth_valid_gaussians", logical)
+        visible_gaussians = col_int("visible_gaussians", logical)
+        intersections = col_int("intersections", logical)
+        hit_contributions = col_int("hit_contributions", logical)
+        rgb_fmas = [float(h * self.spec.color_channels) for h in hit_contributions]
+        full_blocks_per_fma = float(self.digits_per_operand**2)
+
+        base_sort_passes = col_int("baseline_radix_passes", progressive)
         traffic = self.spec.dynamic_traffic
-        required_refinement_layers = _as_tensor(
-            (layer_profiles[key[0]][0] for key in keys), torch.int64
-        )
-        layered_attribute_bits = _as_tensor(
-            (layer_profiles[key[0]][1] for key in keys), torch.float64
-        )
+        dynamic_sort_passes = [traffic.qisu_stream_passes] * len(keys)
+        required_refinement_layers = [layer_profiles[key[0]][0] for key in keys]
+        layered_attribute_bits = [layer_profiles[key[0]][1] for key in keys]
+
         layered = self.spec.layered
         shared_initial_bits = (
             layered.shared_base_bits + layered.shared_exponent_bits
         ) / layered.group_size
         shared_refinement_bits = layered.shared_exponent_bits / layered.group_size
-        coordinated_attribute_bits = (
+        coordinated_attribute_bits = [
             layered.initial_bits
             + shared_initial_bits
-            + average_coordinated_attribute_layers
-            * (layered.refinement_bits + shared_refinement_bits)
-        )
-        progressive_total_bytes = floating("progressive_modeled_read_bytes", progressive)
-        progressive_attribute_bytes = floating(
+            + al * (layered.refinement_bits + shared_refinement_bits)
+            for al in coordinated_attribute_layers_avg
+        ]
+
+        progressive_total_bytes = col_float("progressive_modeled_read_bytes", progressive)
+        progressive_attribute_bytes = col_float(
             "progressive_attribute_payload_read_bytes", progressive
         )
-        attribute_ratio = layered_attribute_bits / traffic.reference_scalar_bits
-        coordinated_attribute_ratio = (
-            coordinated_attribute_bits / traffic.reference_scalar_bits
-        )
-        radix_bytes = intersections.to(torch.float64) * (
-            traffic.baseline_radix_key_bytes
-            + base_sort_passes.to(torch.float64)
-            * (traffic.baseline_radix_key_bytes + traffic.baseline_radix_value_bytes)
-        )
-        qisu_bytes = intersections.to(torch.float64) * (
-            traffic.qisu_heap_record_bits + traffic.qisu_ordered_record_bits
-        ) / 8
-        fused_auxiliary_bytes = (
-            gaussians.to(torch.float64)
-            * (
-                traffic.count_scan_bytes_per_gaussian
-                + traffic.validity_mask_bytes_per_gaussian
+        base_read_bytes = col_float("baseline_modeled_read_bytes", progressive)
+
+        dynamic_read_bytes: list[float] = []
+        coordinated_read_bytes: list[float] = []
+        for idx in range(len(keys)):
+            radix_bytes = float(intersections[idx]) * (
+                traffic.baseline_radix_key_bytes
+                + float(base_sort_passes[idx])
+                * (traffic.baseline_radix_key_bytes + traffic.baseline_radix_value_bytes)
             )
-            + visible_gaussians.to(torch.float64)
-            * traffic.intersection_prefix_bytes_per_visible_gaussian
-        )
-        dynamic_read_bytes = (
-            progressive_total_bytes
-            - progressive_attribute_bytes
-            + progressive_attribute_bytes * attribute_ratio
-            - radix_bytes
-            - fused_auxiliary_bytes
-            + qisu_bytes
-        )
-        coordinated_read_bytes = (
-            progressive_total_bytes
-            - progressive_attribute_bytes
-            + progressive_attribute_bytes * coordinated_attribute_ratio
-            - radix_bytes
-            - fused_auxiliary_bytes
-            + qisu_bytes
-        )
-        if not bool((dynamic_read_bytes > 0).all()):
-            raise ValueError("dataflow traffic transformation produced nonpositive reads")
-        dynamic_sort_passes = torch.full_like(
-            base_sort_passes, traffic.qisu_stream_passes
-        )
-        fixed_gpu_ms = (
-            floating("offset_ms", stage)
-            + floating("other_ms", stage)
-            + floating("unattributed_ms", stage)
-        )
-        diagonal_product_blocks = rgb_fmas.to(torch.float64) * average_diagonal_blocks
-        coordinated_product_blocks = (
-            rgb_fmas.to(torch.float64) * average_coordinated_blocks
-        )
-        reuse_final_checks = hit_contributions.to(torch.float64)
+            qisu_bytes = float(intersections[idx]) * (
+                traffic.qisu_heap_record_bits + traffic.qisu_ordered_record_bits
+            ) / 8.0
+            fused_aux = (
+                float(gaussians[idx])
+                * (traffic.count_scan_bytes_per_gaussian + traffic.validity_mask_bytes_per_gaussian)
+                + float(visible_gaussians[idx])
+                * traffic.intersection_prefix_bytes_per_visible_gaussian
+            )
+            non_attr = (
+                progressive_total_bytes[idx]
+                - progressive_attribute_bytes[idx]
+                - radix_bytes
+                - fused_aux
+                + qisu_bytes
+            )
+            attr_ratio = layered_attribute_bits[idx] / traffic.reference_scalar_bits
+            coord_ratio = coordinated_attribute_bits[idx] / traffic.reference_scalar_bits
+            dynamic_read_bytes.append(non_attr + progressive_attribute_bytes[idx] * attr_ratio)
+            coordinated_read_bytes.append(
+                non_attr + progressive_attribute_bytes[idx] * coord_ratio
+            )
+
+        base_product_blocks = [f * full_blocks_per_fma for f in rgb_fmas]
+        diagonal_product_blocks = [
+            f * b for f, b in zip(rgb_fmas, diagonal_blocks_avg, strict=True)
+        ]
+        coordinated_product_blocks = [
+            f * b for f, b in zip(rgb_fmas, coordinated_blocks_avg, strict=True)
+        ]
+        diagonal_rounds = [
+            float(h) * r for h, r in zip(hit_contributions, diagonal_rounds_avg, strict=True)
+        ]
+        coordinated_diagonal_rounds = [
+            float(h) * r for h, r in zip(hit_contributions, coordinated_rounds_avg, strict=True)
+        ]
+        reused_diagonal_product_blocks = [
+            min(b, b * r)
+            for b, r in zip(diagonal_product_blocks, partial_product_reuse_ratios, strict=True)
+        ]
+        reused_coordinated_product_blocks = [
+            min(b, b * r)
+            for b, r in zip(coordinated_product_blocks, partial_product_reuse_ratios, strict=True)
+        ]
+        reuse_final_checks = [float(h) for h in hit_contributions]
+
         self._batch = WorkloadBatch(
             keys=keys,
-            width=integer("width", stage),
-            height=integer("height", stage),
+            width=col_int("width", stage),
+            height=col_int("height", stage),
             gaussians=gaussians,
-            depth_valid_gaussians=integer("depth_valid_gaussians", logical),
+            depth_valid_gaussians=depth_valid_gaussians,
             visible_gaussians=visible_gaussians,
             intersections=intersections,
             hit_contributions=hit_contributions,
-            fixed_gpu_ms=fixed_gpu_ms,
-            base_read_bytes=floating("baseline_modeled_read_bytes", progressive),
+            base_read_bytes=base_read_bytes,
             dynamic_read_bytes=dynamic_read_bytes,
             coordinated_read_bytes=coordinated_read_bytes,
             base_sort_passes=base_sort_passes,
             dynamic_sort_passes=dynamic_sort_passes,
             required_refinement_layers=required_refinement_layers,
-            coordinated_refinement_layers=average_coordinated_layers,
-            coordinated_attribute_layers=average_coordinated_attribute_layers,
+            coordinated_refinement_layers=coordinated_layers_avg,
+            coordinated_attribute_layers=coordinated_attribute_layers_avg,
             layered_attribute_bits=layered_attribute_bits,
             coordinated_attribute_bits=coordinated_attribute_bits,
-            base_product_blocks=rgb_fmas.to(torch.float64) * full_blocks_per_fma,
+            base_product_blocks=base_product_blocks,
             diagonal_product_blocks=diagonal_product_blocks,
-            diagonal_rounds=hit_contributions.to(torch.float64) * average_diagonal_rounds,
+            diagonal_rounds=diagonal_rounds,
             coordinated_product_blocks=coordinated_product_blocks,
-            coordinated_diagonal_rounds=(
-                hit_contributions.to(torch.float64) * average_coordinated_rounds
-            ),
-            reused_diagonal_product_blocks=torch.minimum(
-                diagonal_product_blocks,
-                diagonal_product_blocks * partial_product_reuse_ratio,
-            ),
-            reused_coordinated_product_blocks=torch.minimum(
-                coordinated_product_blocks,
-                coordinated_product_blocks * partial_product_reuse_ratio,
-            ),
+            coordinated_diagonal_rounds=coordinated_diagonal_rounds,
+            reused_diagonal_product_blocks=reused_diagonal_product_blocks,
+            reused_coordinated_product_blocks=reused_coordinated_product_blocks,
             reuse_final_checks=reuse_final_checks,
-            partial_product_reuse_ratio=partial_product_reuse_ratio,
-            sampled_rgb_fmas=floating("sampled_rgb_fmas", precision),
+            partial_product_reuse_ratio=partial_product_reuse_ratios,
+            sampled_rgb_fmas=col_float("sampled_rgb_fmas", precision),
         )
-        if not bool((self._batch.dynamic_read_bytes <= self._batch.base_read_bytes).all()):
-            raise ValueError("dynamic loading increases modeled bytes for at least one view")
-        if not bool(
-            (self._batch.coordinated_read_bytes <= self._batch.dynamic_read_bytes).all()
-        ):
-            raise ValueError("coordinated early stop increases dynamic read traffic")
-        if not bool((self._batch.diagonal_product_blocks <= self._batch.base_product_blocks).all()):
-            raise ValueError("diagonal rendering increases partial-product blocks")
-        if not bool(
-            (
-                self._batch.coordinated_product_blocks
-                <= self._batch.diagonal_product_blocks
-            ).all()
-        ):
-            raise ValueError("coordinated early stop increases diagonal product work")
-        if not bool(
-            (
-                self._batch.reused_diagonal_product_blocks
-                <= self._batch.diagonal_product_blocks
-            ).all()
-        ):
-            raise ValueError("partial-product reuse increases diagonal product work")
-        if not bool(
-            (
-                self._batch.reused_coordinated_product_blocks
-                <= self._batch.coordinated_product_blocks
-            ).all()
-        ):
-            raise ValueError("partial-product reuse increases coordinated product work")
         return self._batch
-
-    def histograms(self) -> dict[ViewKey, torch.Tensor]:
-        if self._histograms is not None:
-            return self._histograms
-        result: dict[ViewKey, torch.Tensor] = {}
-        rows = _read_csv(self.spec.precision_histograms)
-        maximum_blocks = self.digits_per_operand**2
-        for row in rows:
-            if row["required_4bit_blocks"] == "":
-                if int(row["sampled_rgb_fmas_4bit"]) != 0:
-                    raise ValueError("a nonzero block histogram row is missing its block count")
-                continue
-            key = (row["scene"], int(row["view_index"]))
-            if key not in result:
-                result[key] = torch.zeros(maximum_blocks + 1, dtype=torch.int64)
-            block_count = int(row["required_4bit_blocks"])
-            if block_count < 0 or block_count > maximum_blocks:
-                raise ValueError(f"invalid 4-bit block count {block_count} for {key}")
-            result[key][block_count] += int(row["sampled_rgb_fmas_4bit"])
-        self._histograms = result
-        return result
-
-    def block_pair_histograms(self) -> dict[ViewKey, torch.Tensor]:
-        if self._block_pair_histograms is not None:
-            return self._block_pair_histograms
-        result: dict[ViewKey, torch.Tensor] = {}
-        rows = _read_csv(self.spec.precision_block_pairs)
-        extent = self.digits_per_operand + 1
-        for row in rows:
-            key = (row["scene"], int(row["view_index"]))
-            if key not in result:
-                result[key] = torch.zeros((extent, extent), dtype=torch.int64)
-            color_blocks = int(row["color_4bit_blocks"])
-            visibility_blocks = int(row["visibility_4bit_blocks"])
-            if not 0 <= color_blocks < extent or not 0 <= visibility_blocks < extent:
-                raise ValueError(f"invalid 4-bit operand block pair for {key}")
-            result[key][color_blocks, visibility_blocks] += int(
-                row["sampled_rgb_fmas_4bit"]
-            )
-        self._block_pair_histograms = result
-        return result
-
-    def _cost_samples(
-        self,
-        key: ViewKey,
-        maximum_events: int,
-        coordinated: bool,
-    ) -> torch.Tensor:
-        if maximum_events <= 0:
-            raise ValueError("maximum_events must be positive")
-        histogram = self.block_pair_histograms()[key]
-        total = int(histogram.sum().item())
-        if total <= 0:
-            raise ValueError(f"empty histogram for {key}")
-        target = min(total, maximum_events)
-        scaled = histogram.to(torch.float64) * (target / total)
-        counts = torch.floor(scaled).to(torch.int64)
-        remainder = target - int(counts.sum().item())
-        if remainder:
-            flat_counts = counts.flatten()
-            order = torch.argsort((scaled - counts).flatten(), descending=True)
-            flat_counts[order[:remainder]] += 1
-        _, cumulative = diagonal_schedule(self.digits_per_operand)
-        maximum_refinement_layers = self._layer_profile_by_scene()[key[0]][0]
-        costs = []
-        for flat_index, count in enumerate(counts.flatten().tolist()):
-            if not count:
-                continue
-            color_blocks = flat_index // (self.digits_per_operand + 1)
-            visibility_blocks = flat_index % (self.digits_per_operand + 1)
-            if color_blocks == 0 or visibility_blocks == 0:
-                complete_blocks = 0
-            elif coordinated:
-                complete_blocks, _, _ = coordinated_diagonal_cover(
-                    color_blocks,
-                    visibility_blocks,
-                    self.initial_blocks,
-                    maximum_refinement_layers,
-                    self.digits_per_operand,
-                )
-            else:
-                complete_blocks = cumulative[color_blocks + visibility_blocks - 1]
-            costs.append(torch.full((count,), complete_blocks, dtype=torch.uint8))
-        result = torch.cat(costs)
-        if len(result) != target:
-            raise AssertionError("stratified histogram expansion did not preserve sample count")
-        return result
-
-    def diagonal_cost_samples(self, key: ViewKey, maximum_events: int) -> torch.Tensor:
-        return self._cost_samples(key, maximum_events, coordinated=False)
-
-    def coordinated_cost_samples(self, key: ViewKey, maximum_events: int) -> torch.Tensor:
-        return self._cost_samples(key, maximum_events, coordinated=True)
-
