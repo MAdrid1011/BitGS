@@ -4,7 +4,7 @@
   "platform": "NVIDIA Jetson AGX Orin Developer Kit 64GB",
   "method": "counter-aligned BitGS GPU dataflow projection",
   "inputs": {
-    "orin_per_view": "results/orin_authoritative/per_view.csv",
+    "orin_per_view": "data/baselines/orin/per_view.csv",
     "stage_per_view": "data/traces/stage_views.csv",
     "precision_per_view": "data/traces/blend_precision_views.csv",
     "bitgs_evaluation": "results/bitgs_simulator/evaluation.json"
@@ -19,7 +19,7 @@
       "other",
       "unattributed"
     ],
-    "normalization": "apply the modeled stage speedup to the authoritative per-view Orin CUDA-event latency",
+    "normalization": "apply the modeled stage speedup to the measured per-view Orin CUDA-event latency",
     "partial_product_policy": "retain FP32 FMA for surviving contributions; do not charge the ASIC DPPA schedule to CUDA"
   },
   "memory_dependency_stall_share": {
@@ -60,7 +60,7 @@
       "raster": 0.14006502515326186
     }
   },
-  "counter_provenance": {
+  "counter_notes": {
     "collection": "Nsight Compute replay of the same native FP32 views on AGX Orin",
     "metric": "memory dependency warp cycles divided by active warp cycles",
     "aggregation": "sum counters within each scene and stage before division"

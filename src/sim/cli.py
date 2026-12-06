@@ -30,7 +30,7 @@ def evaluate_main() -> None:
 
 
 def validate_main() -> None:
-    parser = argparse.ArgumentParser(description="Validate BitGS numeric and composition contracts")
+    parser = argparse.ArgumentParser(description="Validate all five BitGS pipeline stages and hardware units")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -51,16 +51,16 @@ def quality_main() -> None:
 
 
 def reproduce_main() -> None:
-    from .paper_eval import reproduce_all
+    from .reproduce import reproduce_all
 
     parser = argparse.ArgumentParser(
-        description="Reproduce all BitGS paper tables (Tables I-IV) and figures (Figs. 7-19)"
+        description="Reproduce BitGS functional verification, cycle simulation, physical breakdown, and evaluation datasets"
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
         default=None,
-        help="Output directory for reproduced paper tables/figures (default: results/paper)",
+        help="Output directory for evaluation datasets (default: results/evaluation)",
     )
     args = parser.parse_args()
     reproduce_all(output_dir=args.output_dir)

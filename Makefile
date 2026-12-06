@@ -3,20 +3,23 @@ BUILD_DIR ?= .ae-build
 RESULT_DIR ?= results/runs
 CLEAN_DIRS := $(BUILD_DIR) $(RESULT_DIR) src/bitgs_sim.egg-info src/rtl/target src/rtl/project/target
 
-.PHONY: reproduce verify smoke evaluate-asic evaluate-orin-bitgs report-physical \
+.PHONY: reproduce verify validate smoke evaluate-asic evaluate-orin-bitgs report-physical \
 	rtl-check rtl-test rtl-emit-synthesis rtl-setup \
 	setup prepare-data verify-data quality clean
 
 reproduce:
-	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src $(PYTHON) -c 'from sim.paper_eval import reproduce_all; reproduce_all()'
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src $(PYTHON) -c 'from sim.reproduce import reproduce_all; reproduce_all()'
 	$(PYTHON) tools/verify_artifact.py
 
 verify:
 	$(PYTHON) tools/verify_artifact.py
 
+validate:
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src $(PYTHON) -c 'import json; from sim.validate import validate_core; print(json.dumps(validate_core(), indent=2))'
+
 smoke:
 	mkdir -p $(BUILD_DIR)/smoke
-	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src $(PYTHON) -c 'import json; from pathlib import Path; from sim.evaluate import evaluate; p=Path("$(BUILD_DIR)/smoke/evaluation.json"); p.write_text(json.dumps(evaluate(scene="drjohnson", view_index=0), indent=2, sort_keys=True)+"\n")'
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src $(PYTHON) -c 'import json; from pathlib import Path; from sim.validate import validate_core; from sim.evaluate import evaluate; Path("$(BUILD_DIR)/smoke/validation.json").write_text(json.dumps(validate_core(), indent=2, sort_keys=True)+"\n"); Path("$(BUILD_DIR)/smoke/evaluation.json").write_text(json.dumps(evaluate(scene="drjohnson", view_index=0), indent=2, sort_keys=True)+"\n")'
 	$(PYTHON) tools/verify_artifact.py
 
 evaluate-asic:

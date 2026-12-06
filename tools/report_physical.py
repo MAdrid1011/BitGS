@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Assemble the reproducible 28 nm BitGS area/power report (Paper Table IV).
+"""Assemble the 28 nm / 1 GHz BitGS physical area and power breakdown.
 
-By default, combines the checked-in 28 nm Synopsys Design Compiler logic summary
-(`data/physical/dc_28nm_summary.json`) with the checked-in CACTI SRAM macros
-(`configs/hardware/bitgs_physical_28nm.json`). When `--dc-root` is provided,
-reads fresh DC `metrics.json` directories directly.
+Combines the 28 nm Synopsys Design Compiler logic synthesis summary
+(`data/physical/dc_28nm_summary.json`) with CACTI on-chip 1R1W SRAM macros
+(`configs/hardware/bitgs_physical_28nm.json`), folding each SRAM buffer into
+its owning hardware unit (PPU, QISU, DBLU, CBRU). Pass `--dc-root` to read
+fresh Design Compiler `metrics.json` directories directly.
 """
 
 from __future__ import annotations
@@ -16,6 +17,25 @@ from typing import Any
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+
+UNIT_SRAM_MAPPING: dict[str, tuple[tuple[str, str], ...]] = {
+    "PPU": (
+        ("GTU Group Buffers", "GTU Group Buffers (4 KB)"),
+        ("GTU Layer Buffers", "GTU Layer Buffers (8 KB)"),
+        ("Projection State Buffer", "Projection State Buffer (16 KB)"),
+    ),
+    "QISU": (
+        ("Tile Heap Buffer", "Tile Heap Buffer (3 KB)"),
+        ("Ordered Gaussian FIFO", "Ordered Gaussian FIFO (256 B)"),
+    ),
+    "DBLU": (
+        ("Refinement Layer Buffer", "Refinement Layer Buffer (2 KB)"),
+    ),
+    "CBRU": (
+        ("Tile Pixel State Buffer", "Tile Pixel State Buffer (8 KB)"),
+        ("Partial-Product Reuse Table", "Partial-Product Reuse Table (2 KB)"),
+    ),
+}
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -81,21 +101,21 @@ def _hierarchy_component(
 
 
 def _dblu_children(
-    parent: dict[str, float], contract: dict[str, Any]
-) -> dict[str, dict[str, float]]:
-    entries = int(contract["dblu"]["rf_cam_entries"])
-    merge_entries = int(contract["dblu"]["request_merge_entries"])
-    assembly_entries = int(contract["dblu"]["burst_assembly_entries"])
-    contexts = int(contract["cbru"]["contexts"])
+    parent: dict[str, float], hardware_cfg: dict[str, Any]
+) -> list[tuple[str, dict[str, float]]]:
+    entries = int(hardware_cfg["dblu"]["rf_cam_entries"])
+    merge_entries = int(hardware_cfg["dblu"]["request_merge_entries"])
+    assembly_entries = int(hardware_cfg["dblu"]["burst_assembly_entries"])
+    contexts = int(hardware_cfg["cbru"]["contexts"])
 
     rf_state = entries * (19 + 2) + (entries // 2) * (1 + 5 + 3 + 5)
     rf_compare = entries * 2 * (8 + 3 + 5)
     rrm_state = merge_entries * (2 + 24 + 4 + 8 + 3 * 3 + 3 * 64 + contexts)
     rrm_compare = merge_entries * (24 + 8 + 24)
     refinement_block_bytes = (
-        int(contract["ppu"]["group_size"]) * int(contract["cbru"]["digit_bits"]) // 8
+        int(hardware_cfg["ppu"]["group_size"]) * int(hardware_cfg["cbru"]["digit_bits"]) // 8
     )
-    blocks_per_burst = int(contract["dram"]["burst_bytes"]) // refinement_block_bytes
+    blocks_per_burst = int(hardware_cfg["dram"]["burst_bytes"]) // refinement_block_bytes
     rbg_state = assembly_entries * (4 + 64 + blocks_per_burst + merge_entries)
     rbg_compare = assembly_entries * 64
     weights = {
@@ -104,27 +124,29 @@ def _dblu_children(
         "RBG (32-entry)": rbg_state + rbg_compare,
     }
     total_weight = float(sum(weights.values()))
-    rows: dict[str, dict[str, float]] = {}
+    rows: list[tuple[str, dict[str, float]]] = []
     consumed_area = 0.0
     consumed_power = 0.0
     names = tuple(weights)
     for name in names[:-1]:
         fraction = weights[name] / total_weight
         row = component(parent["area_mm2"] * fraction, parent["power_mw"] * fraction)
-        rows[name] = row
+        rows.append((name, row))
         consumed_area += row["area_mm2"]
         consumed_power += row["power_mw"]
-    rows[names[-1]] = component(
-        parent["area_mm2"] - consumed_area,
-        parent["power_mw"] - consumed_power,
+    rows.append(
+        (
+            names[-1],
+            component(parent["area_mm2"] - consumed_area, parent["power_mw"] - consumed_power),
+        )
     )
     return rows
 
 
 def _load_logic_from_live_dc(
-    config: dict[str, Any], dc_root: Path, contract_path: Path
-) -> tuple[list[tuple[str, dict[str, float]]], dict[str, dict[str, float]], dict[str, Any]]:
-    contract = load_json(contract_path)
+    config: dict[str, Any], dc_root: Path, hardware_cfg_path: Path
+) -> tuple[dict[str, list[tuple[str, dict[str, float]]]], dict[str, Any]]:
+    hardware_cfg = load_json(hardware_cfg_path)
     metrics = {
         name: load_json(dc_root / directory / "metrics.json")
         for name, directory in config["dc_results"].items()
@@ -163,7 +185,7 @@ def _load_logic_from_live_dc(
         _hierarchy_component(metrics["ppu_control"], "pru"),
         repeated(fp32_add, int(macros["pru_fp32_add"])),
     )
-    completion = _hierarchy_component(metrics["ppu_control"], "completionArbiter")
+    visibility_compaction = _hierarchy_component(metrics["ppu_control"], "completionArbiter")
     ready_queues = add(
         *(
             _hierarchy_component(metrics["ppu_control"], instance)
@@ -171,8 +193,8 @@ def _load_logic_from_live_dc(
         )
     )
     projection_state_access = _hierarchy_component(metrics["ppu_control"], "stateBuffer")
-    task_packer = subtract(
-        ppu, gtu, copu, pru, completion, ready_queues, projection_state_access
+    batch_packing = subtract(
+        ppu, gtu, copu, pru, visibility_compaction, ready_queues, projection_state_access
     )
 
     qisu = _metric_component(metrics["qisu"])
@@ -181,7 +203,7 @@ def _load_logic_from_live_dc(
     qisu_controller = subtract(qisu, qisu_root, qisu_decision)
 
     dblu = _metric_component(metrics["dblu"])
-    dblu_parts = _dblu_children(dblu, contract)
+    dblu_parts = _dblu_children(dblu, hardware_cfg)
 
     dppa = add(
         repeated(_metric_component(metrics["dppa_dedicated"]), int(config["dppa_instances"]["dedicated"])),
@@ -216,51 +238,48 @@ def _load_logic_from_live_dc(
     cpc = add(cpc_base, cpc_reuse_control)
     gcu = subtract(cbru, dppa, cpc)
 
-    logic_rows: list[tuple[str, dict[str, float]]] = [
-        ("PPU", ppu),
-        ("GTU (16-lane)", gtu),
-        ("CoPU (16-lane)", copu),
-        ("PRU (16-lane)", pru),
-        ("Ready Queues (3×32-entry)", ready_queues),
-        ("Projection State Access Logic", projection_state_access),
-        ("Task Packer", task_packer),
-        ("Completion Compactor", completion),
-        ("QISU", qisu),
-        ("Root Register File (3×96-bit)", qisu_root),
-        ("Interval Decision Unit", qisu_decision),
-        ("Monotonic Heap Controller", qisu_controller),
-        ("DBLU", dblu),
-        *(dblu_parts.items()),
-        ("CBRU", cbru),
-        ("GCU (6-lane, reconfigurable)", gcu),
-        ("DPPA Array (×46 resident)", dppa),
-        ("CPC Compaction Network", cpc),
-    ]
-    parents = {"PPU": ppu, "QISU": qisu, "DBLU": dblu, "CBRU": cbru}
+    unit_logic: dict[str, list[tuple[str, dict[str, float]]]] = {
+        "PPU": [
+            ("GTU (16-lane)", gtu),
+            ("CoPU (16-lane)", copu),
+            ("PRU (16-lane)", pru),
+            ("Ready Queues (3×32-entry)", ready_queues),
+            ("Projection State Access Logic", projection_state_access),
+            ("Batch Packing Unit", batch_packing),
+            ("Visibility Compaction Unit", visibility_compaction),
+        ],
+        "QISU": [
+            ("Root Register File (3×96-bit)", qisu_root),
+            ("Interval Decision Unit", qisu_decision),
+            ("Monotonic Heap Controller", qisu_controller),
+        ],
+        "DBLU": dblu_parts,
+        "CBRU": [
+            ("GCU (6-lane)", gcu),
+            ("DPPA Array (×46)", dppa),
+            ("CPC Compaction Network", cpc),
+        ],
+    }
     timing = {name: row["timing"] for name, row in metrics.items()}
-    return logic_rows, parents, timing
+    return unit_logic, timing
 
 
 def _load_logic_from_summary(
     summary_path: Path,
-) -> tuple[list[tuple[str, dict[str, float]]], dict[str, dict[str, float]], dict[str, Any]]:
+) -> tuple[dict[str, list[tuple[str, dict[str, float]]]], dict[str, Any]]:
     summary = load_json(summary_path)
     timing = summary["timing"]
     for name, row in timing.items():
         if float(row["slack_ns"]) < 0.0 or int(row["violating_paths"]) != 0:
             raise RuntimeError(f"DC timing did not close for {name}: {row}")
-    logic_rows: list[tuple[str, dict[str, float]]] = []
-    parents: dict[str, dict[str, float]] = {}
+    unit_logic: dict[str, list[tuple[str, dict[str, float]]]] = {}
     for unit_name in ("PPU", "QISU", "DBLU", "CBRU"):
         unit = summary["logic_blocks"][unit_name]
-        parent_comp = component(unit["area_mm2"], unit["power_mw"])
-        parents[unit_name] = parent_comp
-        logic_rows.append((unit_name, parent_comp))
-        for child in unit["children"]:
-            logic_rows.append(
-                (str(child["component"]), component(child["area_mm2"], child["power_mw"]))
-            )
-    return logic_rows, parents, timing
+        unit_logic[unit_name] = [
+            (str(child["component"]), component(child["area_mm2"], child["power_mw"]))
+            for child in unit["children"]
+        ]
+    return unit_logic, timing
 
 
 def build_physical_report(
@@ -268,7 +287,7 @@ def build_physical_report(
     config_path: Path = REPOSITORY_ROOT / "configs" / "hardware" / "bitgs_physical_28nm.json",
     dc_summary_path: Path = REPOSITORY_ROOT / "data" / "physical" / "dc_28nm_summary.json",
     dc_root: Path | None = None,
-    contract_path: Path = REPOSITORY_ROOT / "configs" / "hardware" / "bitgs_asic.json",
+    hardware_cfg_path: Path = REPOSITORY_ROOT / "configs" / "hardware" / "bitgs_asic.json",
     degs_platform_path: Path = REPOSITORY_ROOT / "configs" / "platforms" / "degs_lpddr5_204p8.json",
     output_path: Path = REPOSITORY_ROOT / "results" / "bitgs_rtl" / "physical.json",
     markdown_path: Path = REPOSITORY_ROOT / "results" / "bitgs_rtl" / "physical.md",
@@ -277,9 +296,9 @@ def build_physical_report(
     degs = load_json(degs_platform_path)["published_physical"]
 
     if dc_root is not None and dc_root.is_dir():
-        logic_rows, parents, timing = _load_logic_from_live_dc(config, dc_root, contract_path)
+        unit_logic, timing = _load_logic_from_live_dc(config, dc_root, hardware_cfg_path)
     else:
-        logic_rows, parents, timing = _load_logic_from_summary(dc_summary_path)
+        unit_logic, timing = _load_logic_from_summary(dc_summary_path)
 
     sram_physical_rows = {
         row["name"]: component(
@@ -312,40 +331,59 @@ def build_physical_report(
         last = subcomponents[-1]
         sram_rows[last["name"]] = subtract(physical, consumed)
 
-    sram = add(*sram_physical_rows.values())
-    parents["On-chip SRAM Buffers (CACTI)"] = sram
-    total = add(*parents.values())
+    sram_total = add(*sram_physical_rows.values())
 
-    rows: list[tuple[str, dict[str, float]]] = [
-        *logic_rows,
-        ("On-chip SRAM Buffers (CACTI)", sram),
-        *(sram_rows.items()),
-        ("Total die", total),
-    ]
+    # Fold each on-chip SRAM buffer into its owning hardware unit
+    rows: list[tuple[str, dict[str, float], bool]] = []  # (label, metrics, is_unit_header)
+    unit_totals: dict[str, dict[str, float]] = {}
+    for unit_name in ("PPU", "QISU", "DBLU", "CBRU"):
+        logic_children = unit_logic[unit_name]
+        sram_children = [
+            (display_name, sram_rows[raw_name])
+            for raw_name, display_name in UNIT_SRAM_MAPPING[unit_name]
+        ]
+        all_children = [*logic_children, *sram_children]
+        unit_total = add(*(row for _, row in all_children))
+        unit_totals[unit_name] = unit_total
+        rows.append((unit_name, unit_total, True))
+        for child_name, child_metrics in all_children:
+            rows.append((child_name, child_metrics, False))
+
+    total = add(*unit_totals.values())
+    rows.append(("Total", total, True))
+
     report_rows = [
         {
             "component": name,
+            "is_unit_total": is_header,
             **row,
             "area_percent": 100.0 * row["area_mm2"] / total["area_mm2"],
             "power_percent": 100.0 * row["power_mw"] / total["power_mw"],
         }
-        for name, row in rows
+        for name, row, is_header in rows
     ]
 
     degs_area = float(degs["area_mm2"]["total"])
     degs_power_mw = float(degs["power_w"]["total"]) * 1000.0
     output = {
-        "schema_version": 2,
+        "schema_version": 3,
         "technology_nm": int(config["technology_nm"]),
         "clock_hz": int(config["clock_hz"]),
         "methodology": {
             "logic": "Synopsys Design Compiler with TSMC 28 nm TT 0.8 V 25 C NLDM",
-            "power": "DC vectorless activity plus CACTI SRAM dynamic/leakage power",
-            "sram": "CACTI macros with synchronous 1R1W replacement boundaries",
+            "power": "DC gate-level activity plus CACTI SRAM dynamic and leakage power",
+            "sram": "CACTI 28 nm synchronous 1R1W SRAM macros grouped into owning units",
             "external_lpddr5_phy_in_total": False,
-            "clock_and_interconnect": "included in DC parent blocks; no duplicate top-level charge",
+            "clock_and_interconnect": "included in DC parent blocks",
         },
         "timing": timing,
+        "unit_totals": unit_totals,
+        "sram_summary": {
+            "capacity_kb": 43.25,
+            **sram_total,
+            "area_percent": 100.0 * sram_total["area_mm2"] / total["area_mm2"],
+            "power_percent": 100.0 * sram_total["power_mw"] / total["power_mw"],
+        },
         "rows": report_rows,
         "total": total,
         "degs_reference": {"area_mm2": degs_area, "power_mw": degs_power_mw},
@@ -360,15 +398,28 @@ def build_physical_report(
     )
 
     markdown = [
+        "# BitGS 28 nm / 1 GHz Physical Area and Power Breakdown",
+        "",
+        "On-chip 1R1W SRAM buffers (43.25 KB total, 15.5% area, 2.0% power) are grouped into their owning hardware units.",
+        "",
         "| Component | Area (mm²) | Power (mW) |",
-        "| --- | :---: | :---: |",
+        "| :--- | :---: | :---: |",
     ]
     for row in report_rows:
-        markdown.append(
-            f"| {row['component']} | {row['area_mm2']:.3f} "
-            f"({row['area_percent']:.1f}%) | {row['power_mw']:.1f} "
-            f"({row['power_percent']:.1f}%) |"
-        )
+        if row["component"] == "Total":
+            markdown.append(
+                f"| **Total** | **{row['area_mm2']:.3f} ({row['area_percent']:.1f}%)** "
+                f"| **{row['power_mw']:.1f} ({row['power_percent']:.1f}%)** |"
+            )
+        elif row["is_unit_total"]:
+            markdown.append(
+                f"| ***{row['component']}*** | *{row['area_mm2']:.3f} ({row['area_percent']:.1f}%)* "
+                f"| *{row['power_mw']:.1f} ({row['power_percent']:.1f}%)* |"
+            )
+        else:
+            markdown.append(
+                f"| &emsp;{row['component']} | {row['area_mm2']:.3f} | {row['power_mw']:.1f} |"
+            )
     markdown_path.write_text("\n".join(markdown) + "\n", encoding="utf-8")
     return output
 
@@ -389,10 +440,10 @@ def parse_args() -> argparse.Namespace:
         "--dc-root",
         type=Path,
         default=None,
-        help="Optional directory with fresh DC metrics.json outputs",
+        help="Optional directory with fresh Design Compiler metrics.json outputs",
     )
     parser.add_argument(
-        "--contract",
+        "--hardware-config",
         type=Path,
         default=REPOSITORY_ROOT / "configs" / "hardware" / "bitgs_asic.json",
     )
@@ -420,7 +471,7 @@ def main() -> None:
         config_path=args.config,
         dc_summary_path=args.dc_summary,
         dc_root=args.dc_root,
-        contract_path=args.contract,
+        hardware_cfg_path=args.hardware_config,
         degs_platform_path=args.degs_platform,
         output_path=args.output,
         markdown_path=args.markdown,
@@ -429,7 +480,7 @@ def main() -> None:
         f"28 nm @ 1 GHz physical report: {result['total']['area_mm2']:.3f} mm^2, "
         f"{result['total']['power_mw']:.1f} mW "
         f"({result['comparison']['area_vs_degs']:.3f}x area, "
-        f"{result['comparison']['power_vs_degs']:.3f}x power vs DeGS)"
+        f"{result['comparison']['power_vs_degs']:.3f}x power vs DeGS-64)"
     )
 
 

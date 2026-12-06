@@ -1,0 +1,7 @@
+scene,scene_key,gaussians,gaussians_millions,fp32_size_gb,width,height,resolution,tiles_16x16,test_views
+Bicycle,bicycle,6131954,6.13,1.35,1237,822,1237x822,4056,25
+Garden,garden,5834784,5.83,1.28,1297,840,1297x840,4346,24
+Stump,stump,4961797,4.96,1.09,1245,825,1245x825,4056,16
+Treehill,treehill,3783761,3.78,0.83,1267,832,1267x832,4160,18
+Flowers,flowers,3636448,3.64,0.8,1256,828,1256x828,4108,22
+DrJohnson,drjohnson,3405153,3.41,0.75,1332,876,1332x876,4620,33

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Freeze the optimized native FP32 AGX Orin baseline."""
+"""Measure the native FP32 NVIDIA Jetson AGX Orin baseline."""
 
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ def measure(scene, cameras, view_index, width, height, warmup, repeats):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.json"))
-    parser.add_argument("--output", type=Path, default=ARTIFACT / "results" / "orin_authoritative")
+    parser.add_argument("--output", type=Path, default=ARTIFACT / "data" / "baselines" / "orin")
     parser.add_argument("--scenes", nargs="+")
     parser.add_argument("--max-views", type=int)
     args = parser.parse_args()

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Lightweight Artifact Evaluation (AE) verification for BitGS.
+"""Artifact verification for BitGS.
 
-Checks frozen input coverage, repository portability (no hardcoded host paths),
-and headline paper reproduction targets (Tables I-IV, Figs. 7-19).
+Checks benchmark inputs, repository portability (no host-specific paths),
+five-stage mechanism validation, physical area/power breakdown, and reproduced
+evaluation datasets.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import sys
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_SCENES = {"bicycle", "garden", "stump", "treehill", "flowers", "drjohnson"}
+EXPECTED_SENS_SCENES = {"bicycle", "treehill", "drjohnson"}
 EXPECTED_VIEWS = 138
 TEXT_SUFFIXES = {
     ".cmake", ".cpp", ".csv", ".h", ".json", ".md",
@@ -71,13 +73,13 @@ def _check_inputs(check: Checker) -> None:
         "data/baselines/degs/calibration_resolved.json",
         "data/baselines/sizegs/orin_per_view.csv",
         "data/baselines/sizegs/quality_per_scene.csv",
+        "data/baselines/orin/per_view.csv",
+        "data/baselines/orin/per_scene.csv",
         "data/baselines/orin/power.csv",
         "data/physical/dc_28nm_summary.json",
         "data/physical/drampower/calibration.json",
         "data/scalability/4dgs_workloads.csv",
         "data/scalability/resolution_product_broadcast.csv",
-        "results/orin_authoritative/per_view.csv",
-        "results/orin_authoritative/per_scene.csv",
         "results/bitgs_simulator/quality.json",
     ]
     for rel in required_files:
@@ -87,7 +89,7 @@ def _check_inputs(check: Checker) -> None:
         "data/traces/stage_views.csv",
         "data/traces/logical_traffic_views.csv",
         "data/traces/blend_precision_views.csv",
-        "results/orin_authoritative/per_view.csv",
+        "data/baselines/orin/per_view.csv",
         "data/baselines/degs/per_view.csv",
     ):
         path = REPOSITORY_ROOT / rel
@@ -119,33 +121,70 @@ def _check_portability(check: Checker) -> None:
 
 
 def _check_reproduced_results(check: Checker) -> None:
-    paper_dir = REPOSITORY_ROOT / "results" / "paper"
-    expected_tables = [
-        "summary.md",
-        "table1_workloads.csv",
-        "table2_quality.csv",
-        "table3_cross_platform_bicycle.csv",
-        "fig7_performance_per_scene.csv",
-        "fig7_performance_summary.csv",
-        "fig8_stage_breakdown_per_scene.csv",
-        "fig8_control_overhead_per_scene.csv",
-        "fig9_efficiency_per_scene.csv",
-        "fig10_ablation_per_scene.csv",
-        "fig11a_dbl_strategy_per_scene.csv",
-        "fig11b_dbl_microablation_per_scene.csv",
-        "fig12_dbl_view_ranking.csv",
-        "fig13_cbr_analysis_per_scene.csv",
-        "fig14_cbr_view_ranking.csv",
-        "fig15_sensitivity_rf_cam.csv",
-        "fig16_sensitivity_dblu_window.csv",
-        "fig17_sensitivity_morton_group.csv",
-        "fig18_4dgs_per_scene.csv",
-        "fig19_resolution_per_scene.csv",
+    eval_dir = REPOSITORY_ROOT / "results" / "evaluation"
+    expected_outputs = [
+        "evaluation_summary.md",
+        "workloads.csv",
+        "rendering_quality.csv",
+        "end_to_end_performance_per_scene.csv",
+        "end_to_end_performance_summary.csv",
+        "pipeline_stage_breakdown.csv",
+        "control_overhead_breakdown.csv",
+        "energy_and_area_efficiency_per_scene.csv",
+        "energy_and_area_efficiency_summary.csv",
+        "cross_platform_comparison_bicycle.csv",
+        "ablation_study_per_scene.csv",
+        "ablation_study_summary.csv",
+        "dbl_strategy_comparison.csv",
+        "dbl_mechanism_breakdown.csv",
+        "dbl_worst_case_ranking.csv",
+        "dbl_worst_case_breakdown.csv",
+        "cbr_strategy_and_mechanism_analysis.csv",
+        "cbr_worst_case_ranking.csv",
+        "cbr_worst_case_breakdown.csv",
+        "sensitivity_rf_cam_capacity.csv",
+        "sensitivity_dblu_window_size.csv",
+        "sensitivity_morton_group_and_bitwidth.csv",
+        "scalability_4dgs_per_scene.csv",
+        "scalability_4dgs_summary.csv",
+        "scalability_resolution_per_scene.csv",
+        "scalability_resolution_summary.csv",
     ]
-    if not paper_dir.is_dir():
-        return
-    for filename in expected_tables:
-        check.require((paper_dir / filename).is_file(), f"missing reproduced paper table: results/paper/{filename}")
+    if eval_dir.is_dir():
+        for filename in expected_outputs:
+            check.require(
+                (eval_dir / filename).is_file(),
+                f"missing evaluation dataset: results/evaluation/{filename}",
+            )
+        for sens_file in (
+            "sensitivity_rf_cam_capacity.csv",
+            "sensitivity_dblu_window_size.csv",
+            "sensitivity_morton_group_and_bitwidth.csv",
+        ):
+            spath = eval_dir / sens_file
+            if spath.is_file():
+                srows = _read_csv(spath)
+                check.require(
+                    {r["scene"] for r in srows} == EXPECTED_SENS_SCENES,
+                    f"{sens_file} should cover Bicycle, Treehill, and DrJohnson",
+                )
+
+    val_path = REPOSITORY_ROOT / "results" / "bitgs_simulator" / "validation.json"
+    if val_path.is_file():
+        val = json.loads(val_path.read_text(encoding="utf-8"))
+        check.require(bool(val.get("asic_complete_monotonic")), "validation monotonicity failed")
+        check.require(
+            int(val.get("stage2_ppu", {}).get("exact_tile_bound_mismatches", -1)) == 0,
+            "Stage 2 PPU validation reported tile-bound mismatches",
+        )
+        check.require(
+            bool(val.get("stage3_qisu", {}).get("exact_order_match")),
+            "Stage 3 QISU validation order check failed",
+        )
+        check.require(
+            int(val.get("stage5_cbru", {}).get("tile_fp32_bit_mismatches", -1)) == 0,
+            "Stage 5 CBRU validation reported FP32 bit mismatches",
+        )
 
     eval_path = REPOSITORY_ROOT / "results" / "bitgs_simulator" / "evaluation.json"
     if eval_path.is_file():
@@ -155,11 +194,11 @@ def _check_reproduced_results(check: Checker) -> None:
         check.require(bool(tc.get("all_scenes_meet_target")), "not all scenes meet 1.8x DeGS target")
         check.require(
             float(tc.get("cross_scene_bitgs_speedup_vs_degs", 0.0)) > 2.4,
-            "BitGS vs DeGS geomean below 2.4x",
+            "BitGS vs DeGS-64 geomean below 2.4x",
         )
         check.require(
             float(tc.get("cross_scene_bitgs_speedup_vs_orin", 0.0)) > 7.0,
-            "BitGS vs Orin geomean below 7.0x",
+            "BitGS vs AGX Orin geomean below 7.0x",
         )
 
     phys_path = REPOSITORY_ROOT / "results" / "bitgs_rtl" / "physical.json"
@@ -168,6 +207,10 @@ def _check_reproduced_results(check: Checker) -> None:
         check.require(
             abs(float(phys["total"]["area_mm2"]) - 3.043) < 0.01,
             "28 nm total die area mismatch",
+        )
+        check.require(
+            abs(float(phys["total"]["power_mw"]) - 1186.8) < 0.5,
+            "28 nm total core power mismatch",
         )
         check.require(
             all(int(t["violating_paths"]) == 0 for t in phys["timing"].values()),

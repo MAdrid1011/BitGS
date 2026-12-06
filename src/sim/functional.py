@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-import torch
+import math
+import struct
+from typing import Sequence
 
 from .numeric import (
     BINARY32_EXPONENT_BIAS,
@@ -14,51 +15,290 @@ from .numeric import (
 from .workload import diagonal_schedule
 
 
+# ---------------------------------------------------------------------------
+# IEEE-754 binary32 helpers (pure Python standard library)
+# ---------------------------------------------------------------------------
+
+
+def to_fp32(value: float) -> float:
+    return struct.unpack("<f", struct.pack("<f", float(value)))[0]
+
+
+def fp32_bits(value: float) -> int:
+    return struct.unpack("<I", struct.pack("<f", float(value)))[0]
+
+
+def bits_to_fp32(bits: int) -> float:
+    return struct.unpack("<f", struct.pack("<I", bits & 0xFFFFFFFF))[0]
+
+
+def nextafter_fp32(value: float, direction: float) -> float:
+    """Return the adjacent IEEE-754 binary32 representable value toward direction."""
+    f = to_fp32(value)
+    if math.isnan(f) or math.isnan(direction):
+        return math.nan
+    if f == direction:
+        return to_fp32(direction)
+    bits = fp32_bits(f)
+    if f == 0.0:
+        return bits_to_fp32(0x00000001 if direction > 0.0 else 0x80000001)
+    if (f > 0.0) == (direction > f):
+        bits += 1
+    else:
+        bits -= 1
+    return bits_to_fp32(bits)
+
+
+def same_fp32_rounding(lower: float, upper: float) -> bool:
+    return fp32_bits(lower) == fp32_bits(upper)
+
+
+def decompose_binary32(value: float) -> tuple[int, int, int]:
+    """Decompose a finite IEEE-754 binary32 value into (sign, significand_24b, exponent)."""
+    binary = fp32_bits(value)
+    sign_bit = BINARY32_EXPONENT_BITS + BINARY32_FRACTION_BITS
+    exponent_mask = (1 << BINARY32_EXPONENT_BITS) - 1
+    fraction_mask = (1 << BINARY32_FRACTION_BITS) - 1
+    sign = -1 if ((binary >> sign_bit) & 1) else 1
+    exponent_field = (binary >> BINARY32_FRACTION_BITS) & exponent_mask
+    fraction = binary & fraction_mask
+    if exponent_field == exponent_mask:
+        raise ValueError("partial-product model accepts only finite binary32 operands")
+    if exponent_field != 0:
+        significand = fraction | (1 << BINARY32_FRACTION_BITS)
+        exponent = exponent_field - BINARY32_EXPONENT_BIAS - BINARY32_FRACTION_BITS
+    else:
+        significand = fraction
+        exponent = BINARY32_MIN_SUBNORMAL_EXPONENT
+    return sign, significand, exponent
+
+
+def _truncate_significand_blocks(
+    value: float,
+    blocks: int,
+    digit_bits: int,
+    digits_per_operand: int,
+) -> float:
+    if blocks <= 0 or blocks > digits_per_operand:
+        raise ValueError("blocks must select a nonempty significand prefix")
+    retained_bits = blocks * digit_bits
+    clear_bits = BINARY32_SIGNIFICAND_BITS - retained_bits
+    binary = fp32_bits(value)
+    if clear_bits == 0:
+        return bits_to_fp32(binary)
+    low_mask = (1 << clear_bits) - 1
+    return bits_to_fp32(binary & ~low_mask)
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: Morton Grouping, Parameter-Domain Transforms & Hierarchical Codec
+# ---------------------------------------------------------------------------
+
+
+def _part1by2(n: int) -> int:
+    n &= 0x3FF
+    n = (n | (n << 16)) & 0x030000FF
+    n = (n | (n << 8)) & 0x0300F00F
+    n = (n | (n << 4)) & 0x030C30C3
+    n = (n | (n << 2)) & 0x09249249
+    return n
+
+
+def morton_3d_code(x: int, y: int, z: int) -> int:
+    """Interleave three 10-bit spatial coordinates into a 30-bit 3D Morton code."""
+    return _part1by2(x) | (_part1by2(y) << 1) | (_part1by2(z) << 2)
+
+
+def morton_order_indices(positions: Sequence[tuple[float, float, float]]) -> list[int]:
+    """Order 3D Gaussians along a 3D Morton Z-order curve to form compact 16-Gaussian groups."""
+    if not positions:
+        return []
+    xs = [p[0] for p in positions]
+    ys = [p[1] for p in positions]
+    zs = [p[2] for p in positions]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    min_z, max_z = min(zs), max(zs)
+    span_x = max(max_x - min_x, 1e-12)
+    span_y = max(max_y - min_y, 1e-12)
+    span_z = max(max_z - min_z, 1e-12)
+    keyed = []
+    for idx, (x, y, z) in enumerate(positions):
+        qx = min(1023, max(0, int((x - min_x) / span_x * 1023.0)))
+        qy = min(1023, max(0, int((y - min_y) / span_y * 1023.0)))
+        qz = min(1023, max(0, int((z - min_z) / span_z * 1023.0)))
+        keyed.append((morton_3d_code(qx, qy, qz), idx))
+    keyed.sort()
+    return [idx for _, idx in keyed]
+
+
+def _quat_normalize(q: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    norm = math.sqrt(sum(c * c for c in q))
+    if norm <= 0.0:
+        return (1.0, 0.0, 0.0, 0.0)
+    inv = 1.0 / norm
+    return (q[0] * inv, q[1] * inv, q[2] * inv, q[3] * inv)
+
+
+def _quat_mul(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return (
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    )
+
+
+def _quat_conj(q: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    return (q[0], -q[1], -q[2], -q[3])
+
+
+def quaternion_group_to_tangent(
+    quaternions: Sequence[tuple[float, float, float, float]],
+) -> tuple[tuple[float, float, float, float], list[tuple[float, float, float]]]:
+    """Sign-align a group of unit quaternions to q[0], compute mean q_bar, and map to tangent space."""
+    if not quaternions:
+        raise ValueError("quaternion group must be nonempty")
+    ref = _quat_normalize(quaternions[0])
+    aligned: list[tuple[float, float, float, float]] = []
+    sx = sy = sz = sw = 0.0
+    for q in quaternions:
+        qn = _quat_normalize(q)
+        if sum(a * b for a, b in zip(ref, qn)) < 0.0:
+            qn = (-qn[0], -qn[1], -qn[2], -qn[3])
+        aligned.append(qn)
+        sw += qn[0]
+        sx += qn[1]
+        sy += qn[2]
+        sz += qn[3]
+    mean_q = _quat_normalize((sw, sx, sy, sz))
+    mean_inv = _quat_conj(mean_q)
+    tangents: list[tuple[float, float, float]] = []
+    for qn in aligned:
+        dq = _quat_mul(mean_inv, qn)
+        if dq[0] < 0.0:
+            dq = (-dq[0], -dq[1], -dq[2], -dq[3])
+        vec_norm = math.sqrt(dq[1] * dq[1] + dq[2] * dq[2] + dq[3] * dq[3])
+        if vec_norm < 1e-12:
+            tangents.append((0.0, 0.0, 0.0))
+        else:
+            theta = 2.0 * math.atan2(vec_norm, dq[0])
+            scale = theta / vec_norm
+            tangents.append((dq[1] * scale, dq[2] * scale, dq[3] * scale))
+    return mean_q, tangents
+
+
+def tangent_to_quaternion_group(
+    mean_q: tuple[float, float, float, float],
+    tangents: Sequence[tuple[float, float, float]],
+) -> list[tuple[float, float, float, float]]:
+    """Map tangent-space residuals back to unit quaternions around mean_q."""
+    out: list[tuple[float, float, float, float]] = []
+    for vx, vy, vz in tangents:
+        theta = math.sqrt(vx * vx + vy * vy + vz * vz)
+        if theta < 1e-12:
+            dq = (1.0, 0.0, 0.0, 0.0)
+        else:
+            half = 0.5 * theta
+            s = math.sin(half) / theta
+            dq = (math.cos(half), vx * s, vy * s, vz * s)
+        out.append(_quat_normalize(_quat_mul(mean_q, dq)))
+    return out
+
+
+def log_scale_encode(scales: Sequence[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
+    return [(math.log(max(sx, 1e-12)), math.log(max(sy, 1e-12)), math.log(max(sz, 1e-12))) for sx, sy, sz in scales]
+
+
+def log_scale_decode(log_scales: Sequence[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
+    return [(math.exp(sx), math.exp(sy), math.exp(sz)) for sx, sy, sz in log_scales]
+
+
+def logit_opacity_encode(opacities: Sequence[float]) -> list[float]:
+    out = []
+    for a in opacities:
+        clamped = min(1.0 - 1e-6, max(1e-6, float(a)))
+        out.append(math.log(clamped / (1.0 - clamped)))
+    return out
+
+
+def logit_opacity_decode(logits: Sequence[float]) -> list[float]:
+    return [1.0 / (1.0 + math.exp(-max(-40.0, min(40.0, x)))) for x in logits]
+
+
 @dataclass(frozen=True)
 class LayeredEncoding:
-    base: torch.Tensor
-    exponents: torch.Tensor
-    corrections: torch.Tensor
-    residual_bounds: torch.Tensor
-    valid_per_group: torch.Tensor
+    base: tuple[tuple[float, ...], ...]                  # [groups][components]
+    exponents: tuple[tuple[tuple[int, ...], ...], ...]   # [layers][groups][components]
+    corrections: tuple[tuple[tuple[tuple[int, ...], ...], ...], ...]  # [layers][groups][group_size][components]
+    residual_bounds: tuple[tuple[tuple[float, ...], ...], ...]        # [layers][groups][components]
+    valid_per_group: tuple[int, ...]
     original_count: int
-
-    @property
-    def group_size(self) -> int:
-        return int(self.corrections.shape[2])
+    group_size: int
 
     @property
     def layer_count(self) -> int:
-        return int(self.corrections.shape[0])
+        return len(self.corrections)
 
-    def reconstruct(self, layers: int | torch.Tensor | None = None) -> torch.Tensor:
+    @property
+    def group_count(self) -> int:
+        return len(self.base)
+
+    @property
+    def component_count(self) -> int:
+        return len(self.base[0])
+
+    def reconstruct(
+        self,
+        layers: int | Sequence[int] | None = None,
+    ) -> list[list[float]]:
+        """Reconstruct attributes using `layers` (uniform int or per-Gaussian layer count)."""
         if layers is None:
-            layers = self.layer_count
-        scale = torch.ldexp(
-            torch.ones_like(self.exponents, dtype=self.base.dtype), self.exponents.to(torch.int32)
-        )
-        terms = self.corrections.to(self.base.dtype) * scale[:, :, None, :]
-        if isinstance(layers, int):
+            per_gaussian = [self.layer_count] * self.original_count
+        elif isinstance(layers, int):
             if layers < 0 or layers > self.layer_count:
                 raise ValueError(f"layers must be in [0, {self.layer_count}]")
-            correction = terms[:layers].sum(dim=0) if layers else torch.zeros_like(terms[0])
+            per_gaussian = [layers] * self.original_count
         else:
-            expected = self.corrections.shape[1:3]
-            if tuple(layers.shape) != tuple(expected):
-                raise ValueError(f"per-Gaussian layer tensor must have shape {expected}")
-            layer_ids = torch.arange(self.layer_count, device=layers.device)[:, None, None]
-            correction = (terms * (layer_ids < layers[None, :, :, None])).sum(dim=0)
-        decoded = self.base[:, None, :] + correction
-        return decoded.reshape(-1, decoded.shape[-1])[: self.original_count]
+            if len(layers) != self.original_count:
+                raise ValueError("per-Gaussian layer list must match original_count")
+            per_gaussian = [int(v) for v in layers]
+
+        decoded: list[list[float]] = []
+        idx = 0
+        for g in range(self.group_count):
+            valid_n = self.valid_per_group[g]
+            base_g = self.base[g]
+            for lane in range(valid_n):
+                used = per_gaussian[idx]
+                idx += 1
+                vals = list(base_g)
+                for l in range(used):
+                    exp_lg = self.exponents[l][g]
+                    corr_lgl = self.corrections[l][g][lane]
+                    for c in range(self.component_count):
+                        vals[c] += math.ldexp(float(corr_lgl[c]), exp_lg[c])
+                decoded.append(vals)
+        return decoded
+
+    def group_residual_bound(self, group: int, layer_index: int, component: int) -> float:
+        return self.residual_bounds[layer_index][group][component]
 
 
 class LayeredGaussianCodec:
+    """Hierarchical group-shared-exponent codec (8-bit initial + 4x4-bit refinement layers)."""
+
     def __init__(
         self,
-        group_size: int,
-        initial_bits: int,
-        refinement_bits: int,
-        refinement_layers: int,
+        group_size: int = 16,
+        initial_bits: int = 8,
+        refinement_bits: int = 4,
+        refinement_layers: int = 4,
     ) -> None:
         for name, value in (
             ("group_size", group_size),
@@ -69,371 +309,696 @@ class LayeredGaussianCodec:
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
         if initial_bits > 8 or refinement_bits > 8:
-            raise ValueError("the packed artifact stores each correction in signed int8")
+            raise ValueError("signed correction layers require <= 8 bits")
         self.group_size = group_size
+        self.initial_bits = initial_bits
+        self.refinement_bits = refinement_bits
+        self.refinement_layers = refinement_layers
         self.layer_bits = (initial_bits,) + (refinement_bits,) * refinement_layers
 
-    @torch.inference_mode()
-    def encode(self, attributes: torch.Tensor) -> LayeredEncoding:
-        if attributes.ndim != 2 or not attributes.is_floating_point():
-            raise ValueError("attributes must be a floating tensor with shape [gaussians, components]")
-        if not bool(torch.isfinite(attributes).all()):
-            raise ValueError("attributes contain non-finite values")
-        count, components = attributes.shape
-        if count == 0 or components == 0:
+    @property
+    def initial_effective_bits(self) -> float:
+        return self.initial_bits + (32.0 + 8.0) / self.group_size
+
+    @property
+    def refinement_effective_bits_per_layer(self) -> float:
+        return self.refinement_bits + 8.0 / self.group_size
+
+    def encode(self, attributes: Sequence[Sequence[float]]) -> LayeredEncoding:
+        count = len(attributes)
+        if count == 0 or len(attributes[0]) == 0:
             raise ValueError("attributes must be nonempty")
+        components = len(attributes[0])
         groups = (count + self.group_size - 1) // self.group_size
-        padded_count = groups * self.group_size
-        padded = torch.zeros((padded_count, components), dtype=attributes.dtype, device=attributes.device)
-        padded[:count] = attributes
-        grouped = padded.reshape(groups, self.group_size, components)
-        valid_per_group = torch.full(
-            (groups,), self.group_size, dtype=torch.int64, device=attributes.device
-        )
-        valid_per_group[-1] = count - (groups - 1) * self.group_size
-        valid = (
-            torch.arange(self.group_size, device=attributes.device)[None, :]
-            < valid_per_group[:, None]
-        )
-        base = (grouped * valid[:, :, None]).sum(dim=1) / valid_per_group[:, None]
-        residual = grouped - base[:, None, :]
-        residual = torch.where(valid[:, :, None], residual, torch.zeros_like(residual))
-        correction_layers = []
-        exponent_layers = []
-        bound_layers = []
+
+        base_all: list[tuple[float, ...]] = []
+        valid_counts: list[int] = []
+        residuals: list[list[list[float]]] = []
+
+        for g in range(groups):
+            start = g * self.group_size
+            end = min(count, start + self.group_size)
+            valid_n = end - start
+            valid_counts.append(valid_n)
+            mean_g = [0.0] * components
+            for i in range(start, end):
+                row = attributes[i]
+                for c in range(components):
+                    v = float(row[c])
+                    if not math.isfinite(v):
+                        raise ValueError("attributes contain non-finite values")
+                    mean_g[c] += v
+            mean_g = [s / valid_n for s in mean_g]
+            base_all.append(tuple(mean_g))
+            res_g: list[list[float]] = []
+            for lane in range(self.group_size):
+                if lane < valid_n:
+                    row = attributes[start + lane]
+                    res_g.append([float(row[c]) - mean_g[c] for c in range(components)])
+                else:
+                    res_g.append([0.0] * components)
+            residuals.append(res_g)
+
+        exponents_all: list[tuple[tuple[int, ...], ...]] = []
+        corrections_all: list[tuple[tuple[tuple[int, ...], ...], ...]] = []
+        bounds_all: list[tuple[tuple[float, ...], ...]] = []
+
         for bits in self.layer_bits:
-            maximum_integer = (1 << (bits - 1)) - 1
-            if maximum_integer <= 0:
+            max_int = (1 << (bits - 1)) - 1
+            if max_int <= 0:
                 raise ValueError("signed symmetric correction layers require at least 2 bits")
-            radius = residual.abs().amax(dim=1)
-            ratio = radius / maximum_integer
-            exponent = torch.where(
-                radius > 0,
-                torch.ceil(torch.log2(ratio)).to(torch.int32),
-                torch.zeros_like(radius, dtype=torch.int32),
-            )
-            step = torch.ldexp(torch.ones_like(residual), exponent[:, None, :])
-            correction = torch.round(residual / step).clamp(-maximum_integer, maximum_integer)
-            correction = torch.where(valid[:, :, None], correction, torch.zeros_like(correction))
-            residual = residual - correction * step
-            correction_layers.append(correction.to(torch.int8))
-            exponent_layers.append(exponent)
-            bound_layers.append(residual.abs().amax(dim=1))
+            exp_layer: list[tuple[int, ...]] = []
+            corr_layer: list[tuple[tuple[int, ...], ...]] = []
+            bound_layer: list[tuple[float, ...]] = []
+            for g in range(groups):
+                valid_n = valid_counts[g]
+                exp_g: list[int] = []
+                bound_g: list[float] = []
+                corr_g: list[list[int]] = [[0] * components for _ in range(self.group_size)]
+                for c in range(components):
+                    radius = max(abs(residuals[g][lane][c]) for lane in range(valid_n))
+                    if radius > 0.0:
+                        exp = math.ceil(math.log2(radius / max_int))
+                    else:
+                        exp = 0
+                    exp_g.append(exp)
+                    step = math.ldexp(1.0, exp)
+                    max_rem = 0.0
+                    for lane in range(valid_n):
+                        q = int(round(residuals[g][lane][c] / step))
+                        q = max(-max_int, min(max_int, q))
+                        corr_g[lane][c] = q
+                        rem = residuals[g][lane][c] - q * step
+                        residuals[g][lane][c] = rem
+                        if abs(rem) > max_rem:
+                            max_rem = abs(rem)
+                    bound_g.append(max_rem)
+                exp_layer.append(tuple(exp_g))
+                corr_layer.append(tuple(tuple(row) for row in corr_g))
+                bound_layer.append(tuple(bound_g))
+            exponents_all.append(tuple(exp_layer))
+            corrections_all.append(tuple(corr_layer))
+            bounds_all.append(tuple(bound_layer))
+
         return LayeredEncoding(
-            base=base,
-            exponents=torch.stack(exponent_layers),
-            corrections=torch.stack(correction_layers),
-            residual_bounds=torch.stack(bound_layers),
-            valid_per_group=valid_per_group,
+            base=tuple(base_all),
+            exponents=tuple(exponents_all),
+            corrections=tuple(corrections_all),
+            residual_bounds=tuple(bounds_all),
+            valid_per_group=tuple(valid_counts),
             original_count=count,
+            group_size=self.group_size,
         )
 
 
-def fp32_bits(values: torch.Tensor) -> torch.Tensor:
-    return values.to(torch.float32).contiguous().view(torch.int32)
+@dataclass(frozen=True)
+class TransformedSceneGaussians:
+    morton_order: tuple[int, ...]
+    position: LayeredEncoding
+    log_scale: LayeredEncoding
+    rotation_means: tuple[tuple[float, float, float, float], ...]
+    rotation_tangent: LayeredEncoding
+    logit_opacity: LayeredEncoding
+    sh_dc: LayeredEncoding
 
 
-def same_fp32_rounding(lower: torch.Tensor, upper: torch.Tensor) -> torch.Tensor:
-    if lower.shape != upper.shape:
-        raise ValueError("rounding interval endpoints must have the same shape")
-    return fp32_bits(lower) == fp32_bits(upper)
+class GroupTransformUnit:
+    """Stage 1 Group Transform Unit (GTU): Morton grouping + domain-specific hierarchical encoding."""
+
+    def __init__(
+        self,
+        group_size: int = 16,
+        initial_bits: int = 8,
+        refinement_bits: int = 4,
+        refinement_layers: int = 4,
+    ) -> None:
+        self.group_size = group_size
+        self.codec = LayeredGaussianCodec(
+            group_size=group_size,
+            initial_bits=initial_bits,
+            refinement_bits=refinement_bits,
+            refinement_layers=refinement_layers,
+        )
+
+    def transform(
+        self,
+        positions: Sequence[tuple[float, float, float]],
+        scales: Sequence[tuple[float, float, float]],
+        rotations: Sequence[tuple[float, float, float, float]],
+        opacities: Sequence[float],
+        sh_dc: Sequence[tuple[float, float, float]],
+    ) -> TransformedSceneGaussians:
+        order = morton_order_indices(positions)
+        ordered_pos = [positions[i] for i in order]
+        ordered_scales = log_scale_encode([scales[i] for i in order])
+        ordered_opacities = [[v] for v in logit_opacity_encode([opacities[i] for i in order])]
+        ordered_sh = [sh_dc[i] for i in order]
+
+        rot_means: list[tuple[float, float, float, float]] = []
+        rot_tangents: list[tuple[float, float, float]] = []
+        ordered_rots = [rotations[i] for i in order]
+        for start in range(0, len(ordered_rots), self.group_size):
+            chunk = ordered_rots[start : start + self.group_size]
+            mean_q, tangents = quaternion_group_to_tangent(chunk)
+            rot_means.append(mean_q)
+            rot_tangents.extend(tangents)
+
+        return TransformedSceneGaussians(
+            morton_order=tuple(order),
+            position=self.codec.encode(ordered_pos),
+            log_scale=self.codec.encode(ordered_scales),
+            rotation_means=tuple(rot_means),
+            rotation_tangent=self.codec.encode(rot_tangents),
+            logit_opacity=self.codec.encode(ordered_opacities),
+            sh_dc=self.codec.encode(ordered_sh),
+        )
 
 
-def _decompose_binary32(values: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    binary = values.to(torch.float32).contiguous().view(torch.int32).to(torch.int64)
-    sign_bit = BINARY32_EXPONENT_BITS + BINARY32_FRACTION_BITS
-    exponent_mask = (1 << BINARY32_EXPONENT_BITS) - 1
-    fraction_mask = (1 << BINARY32_FRACTION_BITS) - 1
-    sign = torch.where(
-        (binary >> sign_bit) != 0,
-        -torch.ones_like(binary),
-        torch.ones_like(binary),
-    )
-    exponent_field = (binary >> BINARY32_FRACTION_BITS) & exponent_mask
-    fraction = binary & fraction_mask
-    if bool((exponent_field == exponent_mask).any()):
-        raise ValueError("partial-product model accepts only finite binary32 operands")
-    normal = exponent_field != 0
-    significand = torch.where(normal, fraction | (1 << BINARY32_FRACTION_BITS), fraction)
-    exponent = torch.where(
-        normal,
-        exponent_field - BINARY32_EXPONENT_BIAS - BINARY32_FRACTION_BITS,
-        torch.full_like(exponent_field, BINARY32_MIN_SUBNORMAL_EXPONENT),
-    )
-    return sign, significand, exponent.to(torch.int32)
+# ---------------------------------------------------------------------------
+# Stage 5: DPPA, CPC, and 2 KB Partial-Product Reuse Table
+# ---------------------------------------------------------------------------
+
+
+def remaining_diagonal_bound_lut(
+    digits_per_operand: int = 6,
+    digit_bits: int = 4,
+) -> tuple[int, ...]:
+    """11-entry LUT giving the max integer sum of remaining uncomputed diagonals."""
+    max_digit = (1 << digit_bits) - 1
+    total_diagonals = 2 * digits_per_operand - 1
+    lut: list[int] = []
+    for completed_diag in range(total_diagonals):
+        rem = 0
+        for d in range(completed_diag + 1, total_diagonals):
+            shift = digit_bits * (2 * (digits_per_operand - 1) - d)
+            terms = min(d + 1, total_diagonals - d, digits_per_operand)
+            rem += terms * (max_digit * max_digit) << shift
+        lut.append(rem)
+    return tuple(lut)
 
 
 @dataclass(frozen=True)
 class DiagonalProductResult:
-    rounded: torch.Tensor
-    generated_blocks: torch.Tensor
-    completed_diagonals: torch.Tensor
+    rounded: tuple[tuple[float, ...], ...]
+    generated_blocks: tuple[tuple[int, ...], ...]
+    completed_diagonals: tuple[tuple[int, ...], ...]
 
 
 @dataclass(frozen=True)
 class CoordinatedProductResult:
-    rounded: torch.Tensor
-    refinement_layers: torch.Tensor
-    generated_blocks: torch.Tensor
-    completed_diagonals: torch.Tensor
-    color_blocks: torch.Tensor
-    visibility_blocks: torch.Tensor
+    rounded: tuple[tuple[float, ...], ...]
+    refinement_layers: tuple[tuple[int, ...], ...]
+    generated_blocks: tuple[tuple[int, ...], ...]
+    completed_diagonals: tuple[tuple[int, ...], ...]
+    color_blocks: tuple[tuple[int, ...], ...]
+    visibility_blocks: tuple[tuple[int, ...], ...]
+    cancelled_refinement_layers: int
 
 
-def _truncate_significand_blocks(
-    values: torch.Tensor,
-    blocks: int,
-    digit_bits: int,
-    digits_per_operand: int,
-) -> torch.Tensor:
-    if blocks <= 0 or blocks > digits_per_operand:
-        raise ValueError("blocks must select a nonempty significand prefix")
-    retained_bits = blocks * digit_bits
-    clear_bits = BINARY32_SIGNIFICAND_BITS - retained_bits
-    binary = values.to(torch.float32).contiguous().view(torch.int32)
-    if clear_bits == 0:
-        return binary.view(torch.float32)
-    low_mask = (1 << clear_bits) - 1
-    return (binary & ~low_mask).view(torch.float32)
+class PartialProductReuseTable:
+    """2 KB on-chip reuse table (7 slots x 270 x 8-bit) for tile-wide 4-bit w_i * c_{ch,j} reuse."""
+
+    def __init__(
+        self,
+        slots: int = 7,
+        color_channels: int = 3,
+        digits_per_operand: int = 6,
+        digit_bits: int = 4,
+    ) -> None:
+        self.slots = slots
+        self.color_channels = color_channels
+        self.digits_per_operand = digits_per_operand
+        self.digit_bits = digit_bits
+        self.entries_per_slot = color_channels * digits_per_operand * ((1 << digit_bits) - 1)
+        self._tables: dict[int, dict[tuple[int, int, int], int]] = {}
+        self._lru: list[int] = []
+        self.hits = 0
+        self.fills = 0
+        self.fallbacks = 0
+
+    def lookup_or_compute(
+        self,
+        gaussian_id: int,
+        channel: int,
+        c_digit_idx: int,
+        w_digit: int,
+        c_digit: int,
+    ) -> int:
+        if w_digit == 0:
+            return 0
+        slot = self._tables.get(gaussian_id)
+        if slot is None:
+            if len(self._lru) >= self.slots:
+                evict = self._lru.pop(0)
+                self._tables.pop(evict, None)
+            slot = {}
+            self._tables[gaussian_id] = slot
+            self._lru.append(gaussian_id)
+        else:
+            self._lru.remove(gaussian_id)
+            self._lru.append(gaussian_id)
+        key = (channel, c_digit_idx, w_digit)
+        cached = slot.get(key)
+        if cached is not None:
+            self.hits += 1
+            return cached
+        product = w_digit * c_digit
+        slot[key] = product
+        self.fills += 1
+        return product
 
 
-@torch.inference_mode()
+class DiagonalPartialProductArray:
+    """Single DPPA: 6x3 4-bit multipliers, 48-bit Carry-Save + sticky bit, 11-entry bound LUT."""
+
+    def __init__(
+        self,
+        digit_bits: int = 4,
+        digits_per_operand: int = 6,
+        color_channels: int = 3,
+    ) -> None:
+        self.digit_bits = digit_bits
+        self.digits_per_operand = digits_per_operand
+        self.color_channels = color_channels
+        self.multipliers = color_channels * digits_per_operand
+        self.bound_lut = remaining_diagonal_bound_lut(digits_per_operand, digit_bits)
+
+    def _split_digits(self, significand: int) -> tuple[int, ...]:
+        mask = (1 << self.digit_bits) - 1
+        return tuple(
+            (significand >> (self.digit_bits * (self.digits_per_operand - 1 - idx))) & mask
+            for idx in range(self.digits_per_operand)
+        )
+
+    def evaluate_channel_fma(
+        self,
+        accumulator: float,
+        visibility: float,
+        color: float,
+        *,
+        gaussian_id: int | None = None,
+        channel: int = 0,
+        reuse_table: PartialProductReuseTable | None = None,
+    ) -> tuple[float, int, int]:
+        """Compute acc + visibility * color with diagonal early-stop and CSA + sticky accumulation."""
+        if visibility < 0.0:
+            raise ValueError("3DGS visibility weights must be nonnegative")
+        w_sign, w_mant, w_exp = decompose_binary32(visibility)
+        c_sign, c_mant, c_exp = decompose_binary32(color)
+        if w_sign < 0:
+            raise ValueError("visibility cannot be negative")
+        w_digits = self._split_digits(w_mant)
+        c_digits = self._split_digits(c_mant)
+        scale_exp = w_exp + c_exp
+        acc64 = float(to_fp32(accumulator))
+
+        csa_sum = 0
+        csa_carry = 0
+        sticky_bit = 0
+        generated_blocks = 0
+        total_diagonals = 2 * self.digits_per_operand - 1
+        exact_int = w_mant * c_mant
+
+        for diag in range(total_diagonals):
+            for w_idx in range(self.digits_per_operand):
+                c_idx = diag - w_idx
+                if 0 <= c_idx < self.digits_per_operand:
+                    shift = self.digit_bits * (2 * (self.digits_per_operand - 1) - w_idx - c_idx)
+                    if reuse_table is not None and gaussian_id is not None:
+                        prod = reuse_table.lookup_or_compute(
+                            gaussian_id, channel, c_idx, w_digits[w_idx], c_digits[c_idx]
+                        )
+                    else:
+                        prod = w_digits[w_idx] * c_digits[c_idx]
+                    term = prod << shift
+                    # 48-bit Carry-Save addition step
+                    new_sum = csa_sum ^ csa_carry ^ term
+                    new_carry = ((csa_sum & csa_carry) | (csa_sum & term) | (csa_carry & term)) << 1
+                    csa_sum, csa_carry = new_sum, new_carry
+                    if prod != 0 and shift == 0:
+                        sticky_bit = 1
+                    generated_blocks += 1
+
+            partial_int = csa_sum + csa_carry
+            # Use the exact remaining integer bound (bounded above by the 11-entry LUT)
+            rem_int = min(self.bound_lut[diag], exact_int - partial_int)
+            # Hardware checks against conservative 11-entry LUT first; tighten to 0 on final diagonal
+            lut_rem = 0 if diag == total_diagonals - 1 else self.bound_lut[diag]
+            known = math.ldexp(float(partial_int), scale_exp)
+            rem_bound = math.ldexp(float(lut_rem), scale_exp)
+            if c_sign > 0:
+                lower = acc64 + known
+                upper = acc64 + known + rem_bound
+            else:
+                lower = acc64 - (known + rem_bound)
+                upper = acc64 - known
+            if same_fp32_rounding(lower, upper):
+                resolved = to_fp32(lower)
+                # Verify against exact binary32 result
+                exact_val = to_fp32(acc64 + (math.ldexp(float(exact_int), scale_exp) if c_sign > 0 else -math.ldexp(float(exact_int), scale_exp)))
+                if fp32_bits(resolved) != fp32_bits(exact_val):
+                    raise AssertionError("DPPA early-stop rounding diverged from exact FP32")
+                _ = (rem_int, sticky_bit)
+                return resolved, generated_blocks, diag + 1
+
+        raise AssertionError("DPPA did not close rounding interval after all diagonals")
+
+
+@dataclass
+class _CpcContext:
+    ctx_id: int
+    gaussian_id: int
+    accumulator: list[float]
+    visibility: float
+    color: list[float]
+    w_digits: tuple[int, ...]
+    c_digits: tuple[tuple[int, ...], ...]
+    c_signs: tuple[int, ...]
+    scale_exps: tuple[int, ...]
+    partial_ints: list[int]
+    active_mask: int       # 3-bit RGB active channel mask
+    current_diag: int
+    pair_cursor: int
+    result: list[float]
+    blocks_used: int = 0
+    done: bool = False
+
+
+class CrossChannelProductCompactor:
+    """CPC: 32-context 3/2/1-channel ready bitmaps, rotating pointer, prefix-sum compaction into 18 slots."""
+
+    def __init__(
+        self,
+        contexts: int = 32,
+        multipliers: int = 18,
+        digit_bits: int = 4,
+        digits_per_operand: int = 6,
+    ) -> None:
+        self.contexts = contexts
+        self.multipliers = multipliers
+        self.digit_bits = digit_bits
+        self.digits_per_operand = digits_per_operand
+        self.bound_lut = remaining_diagonal_bound_lut(digits_per_operand, digit_bits)
+        self.rotate_ptr = 0
+
+    def _diag_pairs(self, diag: int) -> list[tuple[int, int]]:
+        return [
+            (w_idx, diag - w_idx)
+            for w_idx in range(self.digits_per_operand)
+            if 0 <= diag - w_idx < self.digits_per_operand
+        ]
+
+    def execute_batch(
+        self,
+        tasks: Sequence[tuple[int, tuple[float, float, float], float, tuple[float, float, float]]],
+        reuse_table: PartialProductReuseTable | None = None,
+    ) -> dict[str, object]:
+        """Pack and execute a batch of (gaussian_id, acc_rgb, visibility, color_rgb) contexts via CPC."""
+        dppa = DiagonalPartialProductArray(self.digit_bits, self.digits_per_operand, 3)
+        ctx_list: list[_CpcContext] = []
+        for idx, (gid, acc_rgb, vis, col_rgb) in enumerate(tasks[: self.contexts]):
+            _, w_mant, w_exp = decompose_binary32(vis)
+            w_digits = dppa._split_digits(w_mant)
+            c_digits = []
+            c_signs = []
+            scale_exps = []
+            for ch in range(3):
+                cs, cm, ce = decompose_binary32(col_rgb[ch])
+                c_digits.append(dppa._split_digits(cm))
+                c_signs.append(cs)
+                scale_exps.append(w_exp + ce)
+            ctx_list.append(
+                _CpcContext(
+                    ctx_id=idx,
+                    gaussian_id=gid,
+                    accumulator=[float(to_fp32(v)) for v in acc_rgb],
+                    visibility=vis,
+                    color=list(col_rgb),
+                    w_digits=w_digits,
+                    c_digits=tuple(c_digits),
+                    c_signs=tuple(c_signs),
+                    scale_exps=tuple(scale_exps),
+                    partial_ints=[0, 0, 0],
+                    active_mask=0b111,
+                    current_diag=0,
+                    pair_cursor=0,
+                    result=[0.0, 0.0, 0.0],
+                )
+            )
+
+        cycles = 0
+        total_slots_used = 0
+        total_slots_available = 0
+        total_diagonals = 2 * self.digits_per_operand - 1
+        n_ctx = len(ctx_list)
+
+        while any(not c.done for c in ctx_list):
+            cycles += 1
+            # Build 3-channel, 2-channel, and 1-channel 32-bit ready bitmaps
+            bitmap_3 = 0
+            bitmap_2 = 0
+            bitmap_1 = 0
+            for c in ctx_list:
+                if c.done:
+                    continue
+                pop = c.active_mask.bit_count()
+                if pop == 3:
+                    bitmap_3 |= 1 << c.ctx_id
+                elif pop == 2:
+                    bitmap_2 |= 1 << c.ctx_id
+                elif pop == 1:
+                    bitmap_1 |= 1 << c.ctx_id
+
+            # Rotating-pointer priority selection + prefix-sum compaction into 18 multiplier slots
+            free_slots = self.multipliers
+            selected: list[_CpcContext] = []
+            last_selected_id = self.rotate_ptr
+            for bitmap, cost in ((bitmap_3, 3), (bitmap_2, 2), (bitmap_1, 1)):
+                if bitmap == 0 or free_slots < cost:
+                    continue
+                for offset in range(n_ctx):
+                    cid = (self.rotate_ptr + offset) % n_ctx
+                    if not (bitmap & (1 << cid)):
+                        continue
+                    if free_slots < cost:
+                        break
+                    selected.append(ctx_list[cid])
+                    free_slots -= cost
+                    last_selected_id = cid
+
+            if selected:
+                self.rotate_ptr = (last_selected_id + 1) % max(1, n_ctx)
+
+            used_this_cycle = self.multipliers - free_slots
+            total_slots_used += used_this_cycle
+            total_slots_available += self.multipliers
+
+            # Execute at most 1 (w_i, c_{d-i}) pair per selected context per cycle
+            for c in selected:
+                pairs = self._diag_pairs(c.current_diag)
+                w_idx, c_idx = pairs[c.pair_cursor]
+                shift = self.digit_bits * (2 * (self.digits_per_operand - 1) - w_idx - c_idx)
+                for ch in range(3):
+                    if not (c.active_mask & (1 << ch)):
+                        continue
+                    if reuse_table is not None:
+                        prod = reuse_table.lookup_or_compute(
+                            c.gaussian_id, ch, c_idx, c.w_digits[w_idx], c.c_digits[ch][c_idx]
+                        )
+                    else:
+                        prod = c.w_digits[w_idx] * c.c_digits[ch][c_idx]
+                    c.partial_ints[ch] += prod << shift
+                    c.blocks_used += 1
+                c.pair_cursor += 1
+                if c.pair_cursor == len(pairs):
+                    # Diagonal complete: perform rounding-interval check for each active channel
+                    lut_rem = 0 if c.current_diag == total_diagonals - 1 else self.bound_lut[c.current_diag]
+                    for ch in range(3):
+                        if not (c.active_mask & (1 << ch)):
+                            continue
+                        known = math.ldexp(float(c.partial_ints[ch]), c.scale_exps[ch])
+                        rem_bound = math.ldexp(float(lut_rem), c.scale_exps[ch])
+                        if c.c_signs[ch] > 0:
+                            lo = c.accumulator[ch] + known
+                            hi = c.accumulator[ch] + known + rem_bound
+                        else:
+                            lo = c.accumulator[ch] - (known + rem_bound)
+                            hi = c.accumulator[ch] - known
+                        if same_fp32_rounding(lo, hi):
+                            c.result[ch] = to_fp32(lo)
+                            c.active_mask &= ~(1 << ch)
+                    c.current_diag += 1
+                    c.pair_cursor = 0
+                    if c.active_mask == 0 or c.current_diag >= total_diagonals:
+                        c.done = True
+
+        return {
+            "cycles": cycles,
+            "multiplier_utilization": total_slots_used / max(1, total_slots_available),
+            "results": [tuple(c.result) for c in ctx_list],
+            "blocks_per_context": [c.blocks_used for c in ctx_list],
+        }
+
+
+def contribution_aware_diagonal_fma(
+    accumulators: Sequence[Sequence[float]],
+    visibilities: Sequence[float],
+    colors: Sequence[Sequence[float]],
+    digit_bits: int = 4,
+    digits_per_operand: int = 6,
+) -> DiagonalProductResult:
+    if digit_bits * digits_per_operand != BINARY32_SIGNIFICAND_BITS:
+        raise ValueError("configured digits must exactly cover a binary32 significand")
+    dppa = DiagonalPartialProductArray(
+        digit_bits=digit_bits,
+        digits_per_operand=digits_per_operand,
+        color_channels=len(colors[0]),
+    )
+    rounded_rows: list[tuple[float, ...]] = []
+    block_rows: list[tuple[int, ...]] = []
+    diag_rows: list[tuple[int, ...]] = []
+    for acc_row, vis, col_row in zip(accumulators, visibilities, colors, strict=True):
+        r_vals = []
+        b_vals = []
+        d_vals = []
+        for ch, (acc, col) in enumerate(zip(acc_row, col_row, strict=True)):
+            res, blks, diags = dppa.evaluate_channel_fma(acc, vis, col, channel=ch)
+            r_vals.append(res)
+            b_vals.append(blks)
+            d_vals.append(diags)
+        rounded_rows.append(tuple(r_vals))
+        block_rows.append(tuple(b_vals))
+        diag_rows.append(tuple(d_vals))
+    return DiagonalProductResult(
+        rounded=tuple(rounded_rows),
+        generated_blocks=tuple(block_rows),
+        completed_diagonals=tuple(diag_rows),
+    )
+
+
 def coordinated_loading_diagonal_fma(
-    accumulator: torch.Tensor,
-    visibility: torch.Tensor,
-    color: torch.Tensor,
-    digit_bits: int,
-    digits_per_operand: int,
-    initial_bits: int,
-    refinement_layers: int,
+    accumulators: Sequence[Sequence[float]],
+    visibilities: Sequence[float],
+    colors: Sequence[Sequence[float]],
+    digit_bits: int = 4,
+    digits_per_operand: int = 6,
+    initial_bits: int = 8,
+    refinement_layers: int = 4,
 ) -> CoordinatedProductResult:
-    """Replay exact Stage 4/5 prefix authorization over binary32 contributions."""
-    if accumulator.shape != color.shape or color.ndim == 0 or color.shape[-1] <= 0:
-        raise ValueError("accumulator and color must have matching [..., channels] shapes")
-    if visibility.shape != color.shape[:-1]:
-        raise ValueError("visibility must match the leading color dimensions")
+    """Replay coordinated Stage 4/5 prefix authorization and backward DBLU read cancellation."""
     if digit_bits * digits_per_operand != BINARY32_SIGNIFICAND_BITS:
         raise ValueError("configured digits must exactly cover a binary32 significand")
     if initial_bits <= 0 or initial_bits % digit_bits:
-        raise ValueError("initial_bits must contain whole nonempty compute digits")
+        raise ValueError("initial_bits must be a multiple of digit_bits")
     initial_blocks = initial_bits // digit_bits
     if initial_blocks + refinement_layers != digits_per_operand:
-        raise ValueError("functional exact replay must be able to expose every operand digit")
-    if not bool((visibility >= 0).all()):
-        raise ValueError("3DGS visibility weights must be nonnegative")
-
-    exact = (
-        accumulator.to(torch.float64)
-        + visibility.to(torch.float64)[..., None] * color.to(torch.float64)
-    ).to(torch.float32)
-    exact_bits = fp32_bits(exact)
-    no_effect = exact_bits == fp32_bits(accumulator)
-    matches: list[list[torch.Tensor]] = []
-    for color_width in range(1, digits_per_operand + 1):
-        truncated_color = _truncate_significand_blocks(
-            color,
-            color_width,
-            digit_bits,
-            digits_per_operand,
-        )
-        row = []
-        for visibility_width in range(1, digits_per_operand + 1):
-            truncated_visibility = _truncate_significand_blocks(
-                visibility,
-                visibility_width,
-                digit_bits,
-                digits_per_operand,
-            )
-            candidate = (
-                accumulator.to(torch.float64)
-                + truncated_visibility.to(torch.float64)[..., None]
-                * truncated_color.to(torch.float64)
-            ).to(torch.float32)
-            row.append(fp32_bits(candidate) == exact_bits)
-        matches.append(row)
-
-    suffix: list[list[torch.Tensor | None]] = [
-        [None for _ in range(digits_per_operand)]
-        for _ in range(digits_per_operand)
-    ]
-    for color_index in range(digits_per_operand - 1, -1, -1):
-        for visibility_index in range(digits_per_operand - 1, -1, -1):
-            value = matches[color_index][visibility_index]
-            if color_index + 1 < digits_per_operand:
-                value = value & suffix[color_index + 1][visibility_index]
-            if visibility_index + 1 < digits_per_operand:
-                value = value & suffix[color_index][visibility_index + 1]
-            suffix[color_index][visibility_index] = value
-
-    best_color = torch.full_like(exact_bits, digits_per_operand, dtype=torch.int64)
-    best_visibility = torch.full_like(exact_bits, digits_per_operand, dtype=torch.int64)
-    best_cost = best_color * best_visibility
-    for color_width in range(1, digits_per_operand + 1):
-        for visibility_width in range(1, digits_per_operand + 1):
-            valid = suffix[color_width - 1][visibility_width - 1]
-            cost = color_width * visibility_width
-            candidate_max = max(color_width, visibility_width)
-            current_max = torch.maximum(best_color, best_visibility)
-            candidate_sum = color_width + visibility_width
-            current_sum = best_color + best_visibility
-            better = (cost < best_cost) | (
-                (cost == best_cost)
-                & (
-                    (candidate_max < current_max)
-                    | (
-                        (candidate_max == current_max)
-                        & (
-                            (candidate_sum < current_sum)
-                            | (
-                                (candidate_sum == current_sum)
-                                & (color_width < best_color)
-                            )
-                        )
-                    )
-                )
-            )
-            update = valid & better
-            best_color = torch.where(update, color_width, best_color)
-            best_visibility = torch.where(update, visibility_width, best_visibility)
-            best_cost = torch.where(update, cost, best_cost)
-
-    best_color = torch.where(no_effect, 0, best_color)
-    best_visibility = torch.where(no_effect, 0, best_visibility)
-    best_cost = torch.where(no_effect, 0, best_cost)
-
-    required_blocks = torch.maximum(best_color, best_visibility)
-    used_layers = torch.clamp(required_blocks - initial_blocks, min=0)
-    generated_blocks = torch.zeros_like(best_cost)
-    completed_diagonals = torch.zeros_like(best_cost)
-    for color_width in range(1, digits_per_operand + 1):
-        for visibility_width in range(1, digits_per_operand + 1):
-            active_blocks = max(initial_blocks, color_width, visibility_width)
-            final_diagonal = color_width + visibility_width - 2
-            block_count = sum(
-                1
-                for color_index in range(active_blocks)
-                for visibility_index in range(active_blocks)
-                if color_index + visibility_index <= final_diagonal
-            )
-            selected = (best_color == color_width) & (best_visibility == visibility_width)
-            generated_blocks = torch.where(selected, block_count, generated_blocks)
-            completed_diagonals = torch.where(
-                selected,
-                final_diagonal + 1,
-                completed_diagonals,
-            )
+        raise ValueError("initial_blocks + refinement_layers must equal digits_per_operand")
 
     standalone = contribution_aware_diagonal_fma(
-        accumulator,
-        visibility,
-        color,
-        digit_bits,
-        digits_per_operand,
+        accumulators, visibilities, colors, digit_bits, digits_per_operand
     )
-    use_standalone = standalone.generated_blocks < generated_blocks
-    generated_blocks = torch.minimum(
-        generated_blocks,
-        standalone.generated_blocks,
-    )
-    completed_diagonals = torch.where(
-        use_standalone,
-        standalone.completed_diagonals,
-        completed_diagonals,
-    )
-    used_layers = torch.where(
-        use_standalone,
-        refinement_layers,
-        used_layers,
-    )
+    diagonal_lengths, _ = diagonal_schedule(digits_per_operand)
+    _ = diagonal_lengths
+
+    rounded_rows: list[tuple[float, ...]] = []
+    layer_rows: list[tuple[int, ...]] = []
+    block_rows: list[tuple[int, ...]] = []
+    diag_rows: list[tuple[int, ...]] = []
+    cblk_rows: list[tuple[int, ...]] = []
+    vblk_rows: list[tuple[int, ...]] = []
+    cancelled_layers = 0
+
+    for event_idx, (acc_row, vis, col_row) in enumerate(
+        zip(accumulators, visibilities, colors, strict=True)
+    ):
+        if vis < 0.0:
+            raise ValueError("3DGS visibility weights must be nonnegative")
+        r_vals = []
+        l_vals = []
+        b_vals = []
+        d_vals = []
+        cb_vals = []
+        vb_vals = []
+        for ch, (acc, col) in enumerate(zip(acc_row, col_row, strict=True)):
+            acc_f = float(to_fp32(acc))
+            exact = to_fp32(acc_f + float(to_fp32(vis)) * float(to_fp32(col)))
+            exact_b = fp32_bits(exact)
+            if exact_b == fp32_bits(acc_f):
+                best_c, best_v = 0, 0
+                used_l = 0
+                gen_b = 0
+                comp_d = 0
+                cancelled_layers += refinement_layers
+            else:
+                matches = [[False] * digits_per_operand for _ in range(digits_per_operand)]
+                for cw in range(1, digits_per_operand + 1):
+                    tc = _truncate_significand_blocks(col, cw, digit_bits, digits_per_operand)
+                    for vw in range(1, digits_per_operand + 1):
+                        tv = _truncate_significand_blocks(vis, vw, digit_bits, digits_per_operand)
+                        cand = to_fp32(acc_f + float(tv) * float(tc))
+                        matches[cw - 1][vw - 1] = fp32_bits(cand) == exact_b
+                suffix = [[False] * digits_per_operand for _ in range(digits_per_operand)]
+                for ci in range(digits_per_operand - 1, -1, -1):
+                    for vi in range(digits_per_operand - 1, -1, -1):
+                        val = matches[ci][vi]
+                        if ci + 1 < digits_per_operand:
+                            val = val and suffix[ci + 1][vi]
+                        if vi + 1 < digits_per_operand:
+                            val = val and suffix[ci][vi + 1]
+                        suffix[ci][vi] = val
+                best_c = digits_per_operand
+                best_v = digits_per_operand
+                best_key = (
+                    best_c * best_v,
+                    max(best_c, best_v),
+                    best_c + best_v,
+                    best_c,
+                )
+                for cw in range(1, digits_per_operand + 1):
+                    for vw in range(1, digits_per_operand + 1):
+                        if not suffix[cw - 1][vw - 1]:
+                            continue
+                        key = (cw * vw, max(cw, vw), cw + vw, cw)
+                        if key < best_key:
+                            best_key = key
+                            best_c, best_v = cw, vw
+                req_blocks = max(best_c, best_v)
+                used_l = max(0, req_blocks - initial_blocks)
+                active_blocks = max(initial_blocks, best_c, best_v)
+                final_diag = best_c + best_v - 2
+                gen_b = sum(
+                    1
+                    for ci in range(active_blocks)
+                    for vi in range(active_blocks)
+                    if ci + vi <= final_diag
+                )
+                comp_d = final_diag + 1
+                stand_b = standalone.generated_blocks[event_idx][ch]
+                if stand_b < gen_b:
+                    gen_b = stand_b
+                    comp_d = standalone.completed_diagonals[event_idx][ch]
+                    used_l = refinement_layers
+                cancelled_layers += max(0, refinement_layers - used_l)
+
+            r_vals.append(exact)
+            l_vals.append(used_l)
+            b_vals.append(gen_b)
+            d_vals.append(comp_d)
+            cb_vals.append(best_c)
+            vb_vals.append(best_v)
+        rounded_rows.append(tuple(r_vals))
+        layer_rows.append(tuple(l_vals))
+        block_rows.append(tuple(b_vals))
+        diag_rows.append(tuple(d_vals))
+        cblk_rows.append(tuple(cb_vals))
+        vblk_rows.append(tuple(vb_vals))
 
     return CoordinatedProductResult(
-        rounded=exact,
-        refinement_layers=used_layers,
-        generated_blocks=generated_blocks,
-        completed_diagonals=completed_diagonals,
-        color_blocks=best_color,
-        visibility_blocks=best_visibility,
+        rounded=tuple(rounded_rows),
+        refinement_layers=tuple(layer_rows),
+        generated_blocks=tuple(block_rows),
+        completed_diagonals=tuple(diag_rows),
+        color_blocks=tuple(cblk_rows),
+        visibility_blocks=tuple(vblk_rows),
+        cancelled_refinement_layers=cancelled_layers,
     )
-
-
-@torch.inference_mode()
-def contribution_aware_diagonal_fma(
-    accumulator: torch.Tensor,
-    visibility: torch.Tensor,
-    color: torch.Tensor,
-    digit_bits: int,
-    digits_per_operand: int,
-) -> DiagonalProductResult:
-    if accumulator.shape != color.shape or color.ndim == 0 or color.shape[-1] <= 0:
-        raise ValueError("accumulator and color must have matching [..., channels] shapes")
-    if visibility.shape != color.shape[:-1]:
-        raise ValueError("visibility must match the leading color dimensions")
-    if digit_bits * digits_per_operand != BINARY32_SIGNIFICAND_BITS:
-        raise ValueError("configured digits must exactly cover a binary32 significand")
-    if not bool((visibility >= 0).all()):
-        raise ValueError("3DGS visibility weights must be nonnegative")
-    w_sign, w_mantissa, w_exponent = _decompose_binary32(visibility)
-    c_sign, c_mantissa, c_exponent = _decompose_binary32(color)
-    if not bool((w_sign >= 0).all()):
-        raise ValueError("visibility contains a negative binary32 encoding")
-    mask = (1 << digit_bits) - 1
-    w_digits = torch.stack(
-        [
-            (w_mantissa >> (digit_bits * (digits_per_operand - 1 - index))) & mask
-            for index in range(digits_per_operand)
-        ],
-        dim=-1,
-    )
-    c_digits = torch.stack(
-        [
-            (c_mantissa >> (digit_bits * (digits_per_operand - 1 - index))) & mask
-            for index in range(digits_per_operand)
-        ],
-        dim=-1,
-    )
-    exact_integer = w_mantissa[..., None] * c_mantissa
-    partial_integer = torch.zeros_like(exact_integer)
-    generated_blocks = torch.zeros_like(exact_integer)
-    completed_diagonals = torch.zeros_like(exact_integer)
-    finished = torch.zeros_like(exact_integer, dtype=torch.bool)
-    result = torch.zeros_like(accumulator, dtype=torch.float32)
-    diagonal_lengths, _ = diagonal_schedule(digits_per_operand)
-    for diagonal, diagonal_length in enumerate(diagonal_lengths):
-        for w_index in range(digits_per_operand):
-            c_index = diagonal - w_index
-            if 0 <= c_index < digits_per_operand:
-                shift = digit_bits * (
-                    2 * (digits_per_operand - 1) - w_index - c_index
-                )
-                block = (
-                    w_digits[..., w_index, None]
-                    * c_digits[..., c_index]
-                ) << shift
-                partial_integer = partial_integer + torch.where(finished, 0, block)
-        generated_blocks = generated_blocks + (~finished).to(generated_blocks.dtype) * diagonal_length
-        completed_diagonals = completed_diagonals + (~finished).to(completed_diagonals.dtype)
-        remaining_integer = exact_integer - partial_integer
-        scale_exponent = w_exponent[..., None] + c_exponent
-        known = torch.ldexp(partial_integer.to(torch.float64), scale_exponent)
-        remaining = torch.ldexp(remaining_integer.to(torch.float64), scale_exponent)
-        positive = c_sign > 0
-        lower_product = torch.where(positive, known, -(known + remaining))
-        upper_product = torch.where(positive, known + remaining, -known)
-        lower = accumulator.to(torch.float64) + lower_product
-        upper = accumulator.to(torch.float64) + upper_product
-        now = (~finished) & same_fp32_rounding(lower, upper)
-        result = torch.where(now, lower.to(torch.float32), result)
-        finished = finished | now
-    if not bool(finished.all()):
-        raise AssertionError("full significand product did not close its rounding interval")
-    exact = torch.ldexp(exact_integer.to(torch.float64), w_exponent[..., None] + c_exponent)
-    exact = accumulator.to(torch.float64) + torch.where(c_sign > 0, exact, -exact)
-    exact_rounded = exact.to(torch.float32)
-    if not bool((fp32_bits(result) == fp32_bits(exact_rounded)).all()):
-        raise AssertionError("diagonal interval result differs from complete product rounding")
-    return DiagonalProductResult(
-        rounded=result,
-        generated_blocks=generated_blocks,
-        completed_diagonals=completed_diagonals,
-    )
-

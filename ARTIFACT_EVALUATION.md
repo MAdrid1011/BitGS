@@ -1,18 +1,20 @@
 # BitGS Artifact Evaluation Guide
 
-## 1. Scope and Design
+## 1. Overview
 
-This artifact is self-contained and resolves all inputs relative to the repository root without external checkouts or machine-specific paths. It provides:
+This repository provides a self-contained implementation and evaluation suite for **BitGS**, covering:
 
-1. **Zero-dependency Architecture Simulator & Paper Evaluation Suite (`make reproduce`)**: Reproduces all six-scene 3DGS, 4DGS, resolution-scaling, sensitivity, energy/area-efficiency, and ablation results (**Tables I–IV, Figs. 7–19**) in pure Python 3.10+.
-2. **Synthesizable Chisel RTL, Verilator & Ramulator 2.0 Verification (`make rtl-check`)**: Compiles the parameterized Chisel RTL (`PPU`, `QISU`, `DBLU`, `CBRU`, `PartialProductReuseControl`), verifies the hardware parameter contract, runs bit-exact 4-mode `BitGSTop` system simulation, verifies CBRU steady-state bit-rendering throughput speedup (~2.93×) and partial-product reuse control in Verilator, and validates the Ramulator 2.0 LPDDR5-6400 backend.
-3. **28 nm Physical Area & Power Report (`make report-physical`)**: Combines the 28 nm Synopsys Design Compiler logic synthesis summary (`data/physical/dc_28nm_summary.json`, 10 blocks all closing 1.0 GHz timing with 0 violations) and CACTI SRAM macros (`configs/hardware/bitgs_physical_28nm.json`) to reproduce Table IV (`3.043 mm²`, `1186.8 mW`). Live DC synthesis scripts are preserved in `src/rtl/dc/synthesize.tcl` and `tools/run_dc_synthesis.sh`.
-4. **Optional Full-Scene Quality Re-Rendering (`make prepare-data && make quality`)**: Downloads the six official 30K 3DGS checkpoints and 138 ground-truth images (~7 GB) and re-renders paired FP32 vs. full-layer BitGS PSNR/SSIM/LPIPS on CUDA.
+1. **Five-Stage Functional Verification (`make validate`)**: Pure-Python execution of all five BitGS stages — Stage 1 `GTU` (Morton 3D grouping, linear/log-scale/logit/quaternion-tangent transforms, 8-bit initial + 4×4-bit shared-exponent coding), Stage 2 `PPU` (CoPU 28-cycle / PRU 8, 11, 14-cycle microprograms, 3×32-entry reserve-16 Ready Queues, workload-based elastic CoPU↔PRU scheduling, bank-conflict-free Batch Packing Unit, Visibility Compaction Unit), Stage 3 `QISU` (monotonic depth-interval min-heap, 256-entry dual-bank Tile Heap Buffer with DRAM spill, 3×96-bit Root Register File, Interval Decision Unit, 32-entry Ordered Gaussian FIFO), Stage 4 `DBLU` (32-entry 128 B thermometer-coded RF-CAM with XOR+popcount matching and CLOCK replacement, 32-entry RRM, 32-entry RBG, 2 KB RLB), and Stage 5 `CBRU` (6-lane SIMD-4 GCU with 18-DPPA reconfiguration, 46 resident DPPAs with 48-bit Carry-Save + sticky bit and 11-entry remaining-diagonal bound LUT, 32-context CPC compaction network, and 2 KB Partial-Product Reuse Table with automatic fallback).
+2. **Full 138-View Architecture Simulator & Evaluation Suite (`make reproduce`)**: Reproduces all six-scene static 3DGS, ablation, DBL/CBR mechanism breakdown, worst-case view analysis, three-scene sensitivity sweeps (Bicycle, Treehill, DrJohnson), dynamic 4DGS scalability, 4K resolution scaling, system energy/area efficiency, and 28 nm physical area/power results using only Python 3.10+ standard library.
+3. **28 nm Physical Area and Power Breakdown (`make report-physical`)**: Combines the 28 nm Synopsys Design Compiler gate-level synthesis summary (`data/physical/dc_28nm_summary.json`, 10 blocks all closing 1.0 GHz timing with zero violations) and CACTI 28 nm synchronous 1R1W SRAM macros (`configs/hardware/bitgs_physical_28nm.json`), folding each SRAM buffer into its owning hardware unit.
+4. **Synthesizable Chisel RTL, Verilator & Ramulator 2.0 Verification (`make rtl-check`)**: Compiles the parameterized Chisel RTL, checks parameter alignment against `configs/hardware/bitgs_asic.json`, executes 4-mode `BitGSTop` bit-exact RGB image verification, 4-mode `CBRU` steady-state throughput verification, `PartialProductReuseControl` verification, and Ramulator 2.0 LPDDR5-6400 CTests.
+5. **Optional CUDA Full-Scene Rendering Quality Re-Evaluation (`make prepare-data && make quality`)**: Downloads official 30K 3DGS checkpoints and 138 ground-truth views (~7 GB) to re-render paired FP32 and BitGS PSNR/SSIM/LPIPS metrics.
 
-## 2. Simulator Workflow (Default AE Path)
+## 2. Default Evaluation Workflow (Pure Python 3.10+)
 
-### Requirements
-- Python 3.10 or newer (standard library only; no GPU, CUDA, PyTorch, or network required).
+### Prerequisites
+
+- Python 3.10 or newer (standard library only; no GPU, CUDA, PyTorch, or network access required).
 
 ### Execution
 
@@ -20,29 +22,46 @@ This artifact is self-contained and resolves all inputs relative to the reposito
 make reproduce
 ```
 
-Expected runtime: ~30–45 seconds on a multi-core CPU. All reproduced tables are written under `results/paper/`, with a consolidated human-readable summary in `results/paper/summary.md`.
+Typical runtime is ~60–90 seconds on a multi-core CPU. A consolidated summary is written to `results/evaluation/evaluation_summary.md`, and all CSV tables are written under `results/evaluation/`.
 
-### Expected Key Numbers
-- **Fig. 7**: `BitGS` achieves **2.474×** geomean speedup over `DeGS-64` (1.985×–2.841×, every scene > 1.8×), **7.009×** over `AGX Orin` (5.204×–7.701×), **2.175×** over `DeGS-64 + SizeGS`, and `Orin + BitGS Dataflow` achieves **1.300×** over `AGX Orin`. P95 steady-state frame interval is **2.872–5.069 ms**.
-- **Fig. 9 & Table III**: System energy **20.975–36.323 mJ/frame** (**1.94×–2.81×** energy efficiency and **1.77×–2.54×** area efficiency vs. `DeGS-64`). On Bicycle: **222.598 FPS**, **7.426 W**, **29.975 FPS/W**, **73.146 FPS/mm²**.
-- **Table IV**: 28 nm / 1 GHz core die **3.043 mm²** and **1186.8 mW** (PPU 0.428 mm², QISU 0.007 mm², DBLU 0.052 mm², CBRU 2.087 mm², 43.25 KB CACTI SRAM 0.470 mm²).
-- **Fig. 10**: Iso-hardware ASIC ablation achieves **3.057×** steady-state (**3.332×** single-frame) speedup and reduces normalized DRAM reads from `0.350` (`+DBL`) to `0.319` (`BitGS`) via coordinated early-stop cancellation.
-- **Figs. 11–14**: RF-CAM hit rate **99.76%–99.91%**, Stage-4 speedup **9.84×–11.90×** vs. Reactive; worst DBL view `drjohnson` v29 (`1.521×` +DBL, `3.193×` BitGS). CBR reduces 4×4 partial-product blocks to **3.953–9.192/ch** (**74.5%–89.0%** reduction) with **5.45×–9.13×** Stage-5 speedup; worst CBR view `garden` v22 (`1.528×` marginal), Spearman ρ = **−0.929** (blocks), **−0.914** (reuse), **−0.182** (RGB spread).
-- **Figs. 15–17**: Sensitivity sweeps for RF-CAM (8–128 entries), DBLU window (8–128 entries), and Morton `(G, b)` configurations on Bicycle and DrJohnson confirm `(32 entries, G=16, 4b)` as the knee point.
-- **Fig. 18 (4DGS)**: **8.17×** geomean vs. Orin (6.78×–11.47×), **3.33×** vs. QI-4DGS, **2.38×** vs. GSPIM.
-- **Fig. 19 (4K)**: **146.15–244.50 FPS** (**3.78×–6.62×** vs. DeGS-64, **8.34×–25.01×** vs. Orin).
+For a fast (<2 s) functional and single-view sanity check:
 
-## 3. RTL & Physical Verification Workflow
+```bash
+make smoke
+```
 
-### Offline Physical Report (Table IV)
+### Summary of Reproduced Results
+
+- **Five-Stage Functional Verification (`results/bitgs_simulator/validation.json`)**: Zero tile-bound mismatches in Stage 2 PPU, exact front-to-back depth order match with DRAM spill in Stage 3 QISU, merged feature-reused refinement bursts in Stage 4 DBLU, and zero IEEE-754 FP32 bit mismatches across Stage 5 CBRU tile blending with both reuse-table hits and automatic fallback exercised.
+- **End-to-End Performance & Tail Latency (`end_to_end_performance_*.csv`)**: BitGS achieves **7.009×** geomean speedup over AGX Orin (5.204×–7.701×), **2.474×** over DeGS-64 (1.985×–2.841×), and **2.175×** over DeGS-64 + SizeGS (1.747×–2.526×). `Orin + BitGS Dataflow` achieves **1.300×** over AGX Orin. Steady-state P95 frame intervals range from **2.872 ms to 5.069 ms**.
+- **Pipeline Stage & Control Breakdown (`pipeline_stage_breakdown.csv`, `control_overhead_breakdown.csv`)**: BitGS reduces total normalized S1–S5 service to **0.413–0.500** relative to `Orin + BitGS Dataflow`.
+- **System Energy & Area Efficiency (`energy_and_area_efficiency_*.csv`, `cross_platform_comparison_bicycle.csv`)**: Total system energy (28 nm core + DRAMPower LPDDR5-6400) is **20.975–36.323 mJ/frame**, providing **1.94×–2.81×** energy efficiency and **1.77×–2.54×** area efficiency over DeGS-64. On Bicycle (1237×822), BitGS reaches **222.598 FPS** at **7.426 W** (**29.974 FPS/W**, **73.146 FPS/mm²**).
+- **Iso-Hardware Ablation (`ablation_study_*.csv`)**: Full BitGS delivers **3.057×** steady-state (**3.332×** single-frame) speedup over Base-ASIC and reduces normalized DRAM reads from `0.350` (`+DBL`) to `0.319` (`BitGS`) via coordinated early-stop read cancellation.
+- **DBL & CBR Mechanism Analysis (`dbl_*.csv`, `cbr_*.csv`)**:
+  - **DBL**: RF-CAM hit rate **99.76%–99.91%**, Δk prediction accuracy **99.27%–99.74%**, RRM pixel-request merge rate **92.61%–97.50%**, RBG burst utilization **98.77%–99.37%**, Stage 4 speedup **9.84×–11.90×** vs. Reactive; worst view `drjohnson` view 29 (`1.521×` +DBL, `3.193×` BitGS).
+  - **CBR**: Reduces effective 4×4 partial-product blocks to **3.95–9.19/channel** (**74.47%–89.02%** reduction) with **5.45×–9.13×** Stage 5 speedup vs. FP32; worst marginal view `garden` view 22 (`1.528×`), with Spearman rank correlations ρ = **−0.929** (post-reuse blocks), **−0.914** (reuse retention), and **−0.182** (RGB diagonal spread).
+- **Three-Scene Sensitivity Studies (`sensitivity_*.csv`)**: Sweeps across **Bicycle, Treehill, and DrJohnson** confirm the structural knee at **32-entry RF-CAM**, **32-entry DBLU window**, and **Morton group size G=16 with 4-bit refinement layers**.
+- **Scalability (`scalability_4dgs_*.csv`, `scalability_resolution_*.csv`)**:
+  - **Dynamic 4DGS**: **8.17×** geomean over AGX Orin (6.78×–11.47×), **3.33×** over QI-4DGS, and **2.38×** over GSPIM.
+  - **4K Resolution Scaling**: Sustains **146.15–244.50 FPS** at 4K (**3.78×–6.62×** vs. DeGS-64, **8.34×–25.01×** vs. AGX Orin).
+
+## 3. Physical Area and Power (28 nm / 1 GHz)
 
 ```bash
 make report-physical
 ```
 
-Rebuilds `results/bitgs_rtl/physical.{json,md}` directly from `data/physical/dc_28nm_summary.json` and `configs/hardware/bitgs_physical_28nm.json`. Users with Synopsys DC and a 28 nm PDK can emit production SystemVerilog (`make rtl-emit-synthesis`), run `tools/run_dc_synthesis.sh`, and pass `--dc-root <dir>` to `tools/report_physical.py`.
+Generates `results/bitgs_rtl/physical.{json,md}` with on-chip 1R1W SRAM buffers (43.25 KB total: 15.5% area, 2.0% power) folded into their owning hardware units:
 
-### Verilator & Ramulator 2.0 Verification
+- **PPU**: `0.728 mm² (23.9%)`, `176.3 mW (14.9%)` — GTU, CoPU, PRU, Ready Queues (3×32), Projection State Access Logic, Batch Packing Unit, Visibility Compaction Unit, GTU Group Buffers (4 KB), GTU Layer Buffers (8 KB), Projection State Buffer (16 KB)
+- **QISU**: `0.023 mm² (0.8%)`, `4.2 mW (0.4%)` — Root Register File (3×96-bit), Interval Decision Unit, Monotonic Heap Controller, Tile Heap Buffer (3 KB), Ordered Gaussian FIFO (256 B)
+- **DBLU**: `0.086 mm² (2.8%)`, `37.2 mW (3.1%)` — RF-CAM (32-entry, 128 B), RRM (32-entry), RBG (32-entry), Refinement Layer Buffer (2 KB)
+- **CBRU**: `2.206 mm² (72.5%)`, `969.1 mW (81.7%)` — GCU (6-lane), DPPA Array (×46), CPC Compaction Network, Tile Pixel State Buffer (8 KB), Partial-Product Reuse Table (2 KB)
+- **Total**: **`3.043 mm² (100.0%)`**, **`1186.8 mW (100.0%)`**, 0 timing violations across all 10 synthesized blocks (tightest critical path: 0.9258 ns in DPPA).
+
+Users with Synopsys Design Compiler and a 28 nm standard-cell library can emit production SystemVerilog (`make rtl-emit-synthesis`), run `tools/run_dc_synthesis.sh`, and pass `--dc-root <dir>` to `tools/report_physical.py`.
+
+## 4. Chisel RTL, Verilator & Ramulator 2.0 Verification
 
 Requires Java 17, sbt 1.12.4, firtool 1.162.0, Verilator 5.x, and CMake (see `environment/README.md` or run `make rtl-setup`).
 
@@ -50,18 +69,18 @@ Requires Java 17, sbt 1.12.4, firtool 1.162.0, Verilator 5.x, and CMake (see `en
 make rtl-check
 ```
 
-This verifies:
-- Chisel compilation and architecture parameter contract match (`configs/hardware/bitgs_asic.json`);
-- 4-mode `BitGSTop` system-level Verilator simulation (`asic_base`, `asic_dynamic_loading`, `asic_bit_rendering`, `asic_bitgs`) producing bit-exact identical RGB PPM images;
-- 4-mode `CrossChannelBitRenderingUnit` steady-state throughput simulation demonstrating **2.928×** RTL cycle speedup (811 → 277 cycles) and **97.2%** partial-product block reduction (13,824 → 384 blocks);
-- `PartialProductReuseControl` Verilator unit verification;
-- Ramulator 2.0 LPDDR5-6400 CTest suite.
+This executes:
+1. Chisel compilation and hardware parameter check against `configs/hardware/bitgs_asic.json`;
+2. 4-mode `BitGSTop` system-level Verilator simulation verifying bit-exact identical RGB PPM images across `asic_base`, `asic_dynamic_loading`, `asic_bit_rendering`, and `asic_bitgs`;
+3. 4-mode `CBRU` steady-state throughput simulation verifying RTL cycle speedup (**2.928×**, 811 → 277 cycles) and partial-product block reduction (**97.2%**, 13,824 → 384 blocks);
+4. `PartialProductReuseControl` Verilator unit verification;
+5. Ramulator 2.0 LPDDR5-6400 CTest verification.
 
-Results are recorded in `results/bitgs_rtl/evaluation.json`.
+Results are written to `results/bitgs_rtl/evaluation.json`.
 
-## 4. Optional Rendering Quality & Hardware Baselines
+## 5. Optional Rendering Quality Re-Evaluation (CUDA)
 
-The committed `results/bitgs_simulator/quality.json` records paired FP32 vs. full-layer BitGS rendering quality across all 138 official views (`94.786 dB` equal-scene fidelity PSNR, worst view `77.133 dB`). To re-render from scratch on a CUDA GPU:
+Pre-evaluated paired FP32 vs. BitGS quality metrics across all 138 official test views are stored in `results/bitgs_simulator/quality.json` (mean fidelity PSNR `94.786 dB`, worst view `77.133 dB`). To re-render all 138 views from raw 30K checkpoints on a CUDA GPU:
 
 ```bash
 ./tools/setup_env.sh
@@ -71,8 +90,8 @@ make verify-data
 make quality
 ```
 
-## 5. Timing & Evidence Boundaries
+## 6. Timing Scope and Methodology Notes
 
-- **Stage 1 transform**: One-time Morton grouping and hierarchical conversion at scene load or dynamic frame deformation (excluded from static 3DGS steady-state frame intervals; explicitly included as an active per-frame GTU stage in Fig. 18 4DGS and amortized in Fig. 8 S1).
-- **Verilator vs. whole-scene cycle model**: Whole-scene 138-view metrics use the production-parameter cycle model (`PPU`, `QISU`, `DBLU`, `CBRU`) whose parameter contract is checked against Chisel; Verilator exercises verification-capacity `BitGSTop` end-to-end and scaled `CBRU` steady-state throughput.
-- **Baselines**: `DeGS-64`, `SizeGS`, and `AGX Orin` per-view/per-scene tables under `data/baselines/` and `results/orin_authoritative/` are frozen read-only references.
+- **Stage 1 Attribute Transform**: Executed once at scene load for static 3DGS (amortized in the pipeline stage breakdown and excluded from steady-state static frame intervals), and executed per frame for deformed Gaussian groups in dynamic 4DGS scalability evaluation.
+- **Cycle Simulator vs. Verilator RTL**: Whole-scene 138-view evaluations run on the production-parameter architecture simulator (`PPU`, `QISU`, `DBLU`, `CBRU`) whose parameters match the Chisel RTL configuration; Verilator validates end-to-end bit-exact functional equivalence on `BitGSTop`, steady-state bit-rendering speedup on `CBRU`, and `PartialProductReuseControl` timing behavior.
+- **Reference Baselines**: `AGX Orin`, `DeGS-64`, and `SizeGS` per-view and per-scene baseline measurements are stored under `data/baselines/`.

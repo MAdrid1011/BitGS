@@ -10,7 +10,7 @@ import random
 import statistics
 from typing import Any
 
-from ..config import ARTIFACT_ROOT
+from ..dynamic import RoundingFeatureCam
 from .common import (
     DISPLAY_NAMES,
     SCENES,
@@ -22,9 +22,9 @@ from .common import (
     stable_seed,
     write_csv,
 )
-from .tech_analysis import COLOR_STREAMS, VISIBILITY_STREAMS, RoundingFeatureCam
+from .dbl_cbr_analysis import COLOR_STREAMS, VISIBILITY_STREAMS
 
-SENS_SCENES = ("bicycle", "drjohnson")
+SENS_SCENES = ("bicycle", "treehill", "drjohnson")
 WINDOW_ENTRIES = (8, 16, 32, 64, 128)
 GROUP_REFINEMENT_POINTS = ((8, 4), (16, 2), (16, 4), (16, 8), (32, 4))
 DEFAULT_ENTRIES = 32
@@ -195,13 +195,13 @@ def _physical_fill_rate(default_fill: float, window_entries: int, group_size: in
     return max(1.0 / bpb, min(1.0, 1.0 - tail))
 
 
-def generate_figs15_to_17_sensitivity(
+def evaluate_sensitivity_studies(
     evaluation: dict[str, Any],
     physical: dict[str, Any],
     default_rbg_util: dict[str, float],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Figs. 15-17: RF-CAM, DBLU window, and Morton group/refinement sensitivity sweeps."""
+    """RF-CAM capacity, DBLU window capacity, and Morton group/bit-width sweeps on Bicycle, Treehill, and DrJohnson."""
     hardware = evaluation["resolved_configuration"]["hardware"]
     dynamic_cfg = evaluation["resolved_configuration"]["simulator"]["dynamic_traffic"]
     logical_all = index_views(read_csv(data_path("traces", "logical_traffic_views.csv")))
@@ -308,7 +308,7 @@ def generate_figs15_to_17_sensitivity(
         dfps = [1.0e9 / int(base[k]["throughput_cycles"]) for k in keys]
         return statistics.median(vfps) / statistics.median(dfps), statistics.median(vfps)
 
-    # Fig. 15: RF-CAM capacity
+    # RF-CAM capacity sensitivity
     rf_rows: list[dict[str, Any]] = []
     for entries in WINDOW_ENTRIES:
         pt = points[f"cam_{entries}"]
@@ -340,7 +340,7 @@ def generate_figs15_to_17_sensitivity(
                 }
             )
 
-    # Fig. 16: DBLU window capacity
+    # DBLU window capacity sensitivity
     win_rows: list[dict[str, Any]] = []
     for entries in WINDOW_ENTRIES:
         cyc = {}
@@ -375,7 +375,7 @@ def generate_figs15_to_17_sensitivity(
                 }
             )
 
-    # Fig. 17: Morton group size & refinement bit-width
+    # Morton group size and refinement bit-width sensitivity
     grp_rows: list[dict[str, Any]] = []
     ppu = hardware["ppu"]
     for group, bits in GROUP_REFINEMENT_POINTS:
@@ -440,17 +440,17 @@ def generate_figs15_to_17_sensitivity(
                 }
             )
 
-    write_csv(output_dir / "fig15_sensitivity_rf_cam.csv", rf_rows)
-    write_csv(output_dir / "fig16_sensitivity_dblu_window.csv", win_rows)
-    write_csv(output_dir / "fig17_sensitivity_morton_group.csv", grp_rows)
-    return {"fig15": rf_rows, "fig16": win_rows, "fig17": grp_rows}
+    write_csv(output_dir / "sensitivity_rf_cam_capacity.csv", rf_rows)
+    write_csv(output_dir / "sensitivity_dblu_window_size.csv", win_rows)
+    write_csv(output_dir / "sensitivity_morton_group_and_bitwidth.csv", grp_rows)
+    return {"rf_cam": rf_rows, "dblu_window": win_rows, "morton_group": grp_rows}
 
 
-def generate_fig18_4dgs(
+def evaluate_4dgs_scalability(
     evaluation: dict[str, Any],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 18: Dynamic 4DGS scalability across 6 N3DV/EasyVolcap scenes."""
+    """Dynamic 4DGS scalability across 6 Neural 3D Video and EasyVolcap scenes."""
     hardware = evaluation["resolved_configuration"]["hardware"]
     clock_hz = int(hardware["clock_hz"])
     ppu = hardware["ppu"]
@@ -458,7 +458,6 @@ def generate_fig18_4dgs(
     dram = hardware["dram"]
     cbru = hardware["cbru"]
 
-    # Derive representation factors live from the 138-view static BitGS evaluation.
     logical = index_views(read_csv(data_path("traces", "logical_traffic_views.csv")))
     check_cap = (int(cbru["dppa_instances"]) + int(cbru["reconfigurable_dppa_instances"])) * int(
         cbru["rounding_check_contexts_per_instance_per_cycle"]
@@ -547,16 +546,16 @@ def generate_fig18_4dgs(
         {"method": "GSPIM", "geomean_speedup_vs_orin": geomean(r["gspim_speedup_vs_orin"] for r in rows)},
         {"method": "BitGS", "geomean_speedup_vs_orin": geomean(r["bitgs_speedup_vs_orin"] for r in rows)},
     ]
-    write_csv(output_dir / "fig18_4dgs_per_scene.csv", rows)
-    write_csv(output_dir / "fig18_4dgs_summary.csv", summary)
+    write_csv(output_dir / "scalability_4dgs_per_scene.csv", rows)
+    write_csv(output_dir / "scalability_4dgs_summary.csv", summary)
     return {"per_scene": rows, "summary": summary}
 
 
-def generate_fig19_resolution(
+def evaluate_resolution_scalability(
     evaluation: dict[str, Any],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 19: Resolution scalability (Native, 1080p, 2K, 4K) at the 64-slot envelope."""
+    """Resolution scaling from Native to 1080p, 2K, and 4K under the iso-64-slot compute envelope."""
     hardware = evaluation["resolved_configuration"]["hardware"]
     traffic = evaluation["resolved_configuration"]["simulator"]["dynamic_traffic"]
     clock_hz = int(hardware["clock_hz"])
@@ -574,7 +573,7 @@ def generate_fig19_resolution(
     degs_cal = read_json(data_path("baselines", "degs", "calibration_resolved.json"))
     stage = index_views(read_csv(data_path("traces", "stage_views.csv")))
     logical = index_views(read_csv(data_path("traces", "logical_traffic_views.csv")))
-    orin = index_views(read_csv(ARTIFACT_ROOT / "results" / "orin_authoritative" / "per_view.csv"))
+    orin = index_views(read_csv(data_path("baselines", "orin", "per_view.csv")))
     degs = index_views(read_csv(data_path("baselines", "degs", "per_view.csv")))
     bitgs = index_views(evaluation["per_view"]["asic_bitgs"])
 
@@ -589,7 +588,6 @@ def generate_fig19_resolution(
             float(r[f"digit{d}_tilewide_retention"]) for d in range(DIGITS)
         ]
 
-    # Paper Fig. 19 reports the iso-64-slot scheduling envelope (`cbru_service_width = 64`).
     service_width = int(cbru_cfg["reference_blending_lanes"])
 
     degs_bytes_per_cyc = float(degs_pub["dram"]["peak_bandwidth_bytes_s"]) / int(degs_pub["clock_hz"])
@@ -623,7 +621,6 @@ def generate_fig19_resolution(
         orin_fixed = sum(float(st[f]) for f in ("projection_ms", "sh_ms", "other_ms", "unattributed_ms"))
         fixed_dblu_bytes = float(brow["dblu_logical_bytes"]) - base_i16 * qisu_rec_bytes
 
-        # Native block-pair ratio base
         p_rows = pairs[key]
         p_fmas = sum(cnt for _, _, cnt in p_rows)
         p_rect = sum(cb * vb * cnt for cb, vb, cnt in p_rows)
@@ -637,7 +634,6 @@ def generate_fig19_resolution(
             hits = round(base_hits * px_scale)
             span_rows = round(visible + (base_span - visible) * lin_scale)
 
-            # Orin
             raw_scaled = (
                 orin_fixed
                 + float(st["sort_ms"]) * (i16 / base_i16)
@@ -645,7 +641,6 @@ def generate_fig19_resolution(
             )
             orin_ms = float(orow["gpu_median_ms"]) * raw_scaled / raw_native
 
-            # DeGS-64
             d_fe = math.ceil(
                 (float(degs_tr["per_gaussian"]) * gaussians
                  + float(degs_tr["per_tile_intersection"]) * i32
@@ -658,7 +653,6 @@ def generate_fig19_resolution(
             d_blend = math.ceil(hits / degs_pe_cap)
             degs_ms = max(d_fe, d_span, d_issue, d_blend) * 1000.0 / int(degs_pub["clock_hz"])
 
-            # BitGS (with 2 KB partial-product reuse table at 64-slot envelope)
             lbytes = fixed_dblu_bytes + i16 * qisu_rec_bytes
             bursts = math.ceil(lbytes / int(dram_cfg["burst_bytes"]))
             dblu_c = (
@@ -731,6 +725,6 @@ def generate_fig19_resolution(
             }
         )
 
-    write_csv(output_dir / "fig19_resolution_per_scene.csv", per_scene)
-    write_csv(output_dir / "fig19_resolution_summary.csv", summary)
+    write_csv(output_dir / "scalability_resolution_per_scene.csv", per_scene)
+    write_csv(output_dir / "scalability_resolution_summary.csv", summary)
     return {"per_scene": per_scene, "summary": summary}
