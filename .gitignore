@@ -4,7 +4,7 @@ __pycache__/
 build/
 dist/
 *.egg-info/
-results/runs/
+results/
 datasets/cache/
 .ae-build/
 third_party/*

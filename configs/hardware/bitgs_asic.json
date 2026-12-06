@@ -57,13 +57,9 @@
     "dppa_instances": "46 dedicated diagonal arrays remain active in every mode; each of the six GCU lanes contributes three DPPA-equivalent slices when contribution-aware bit rendering is enabled, preserving the 64-lane multiplier budget without adding multiplier area",
     "gcu_issue_width": "six SIMD4 contribution lanes reuse the four configured FP32 FMAs per lane across four pixels sharing one Gaussian",
     "pixel_state_banks": "sixteen one-read/one-write banks per ping-pong tile buffer sustain the 24-pixel GCU issue width while preserving a directly replaceable SRAM boundary",
-    "burst_bytes": "explicit controller-interface assumption used only for transaction counts",
-    "cold_read_latency_cycles": "explicit 120 ns LPDDR5 controller assumption applied once per nonempty stream",
-    "sensitivity_required": [
-      "dram.burst_bytes",
-      "dram.cold_read_latency_cycles",
-      "dram.maximum_outstanding_reads"
-    ]
+    "burst_bytes": "64-byte aligned LPDDR5-6400 burst interface modeled by Ramulator 2.0 (configs/ramulator/bitgs_lpddr5.yaml)",
+    "cold_read_latency_cycles": "120-cycle LPDDR5-6400 cold-read reference at 1 GHz (superseded by Ramulator 2.0 co-simulation latency)",
+    "ramulator_config": "configs/ramulator/bitgs_lpddr5.yaml"
   }
 }
 

@@ -27,6 +27,10 @@ if(BITGS_ENABLE_RAMULATOR)
   add_executable(ramulator_backend_test ramulator_backend_test.cpp)
   target_link_libraries(ramulator_backend_test PRIVATE bitgs_dram_backend)
   target_compile_options(ramulator_backend_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+  add_executable(bitgs_lpddr5_cosim bitgs_lpddr5_cosim.cpp)
+  target_link_libraries(bitgs_lpddr5_cosim PRIVATE bitgs_dram_backend)
+  target_compile_options(bitgs_lpddr5_cosim PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 enable_testing()
@@ -35,4 +39,10 @@ if(BITGS_ENABLE_RAMULATOR)
   add_test(
     NAME ramulator_backend_test
     COMMAND ramulator_backend_test ${CMAKE_SOURCE_DIR}/../../../configs/ramulator/bitgs_lpddr5.yaml)
+  add_test(
+    NAME bitgs_lpddr5_cosim_smoke
+    COMMAND bitgs_lpddr5_cosim
+      --config ${CMAKE_SOURCE_DIR}/../../../configs/ramulator/bitgs_lpddr5.yaml
+      --bursts 1024
+      --outstanding 64)
 endif()

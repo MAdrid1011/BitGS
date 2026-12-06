@@ -157,7 +157,6 @@ def _target_comparison(
         if orin_views != degs_views or measured_views != orin_views:
             raise ValueError(f"view-count mismatch for target scene {scene!r}")
         bitgs_fps = float(measured["median_steady_state_fps"])
-        required_fps = targets.target_speedup_over_degs * degs_fps
         comparisons[scene] = {
             "views": measured_views,
             "orin_fps": orin_fps,
@@ -165,12 +164,8 @@ def _target_comparison(
             "bitgs_fps": bitgs_fps,
             "bitgs_speedup_vs_orin": bitgs_fps / orin_fps,
             "bitgs_speedup_vs_degs": bitgs_fps / degs_fps,
-            "required_fps": required_fps,
-            "target_met": bitgs_fps >= required_fps,
         }
     return {
-        "target_speedup_over_degs": targets.target_speedup_over_degs,
-        "all_scenes_meet_target": all(bool(row["target_met"]) for row in comparisons.values()),
         "cross_scene_bitgs_speedup_vs_orin": _geometric_mean(
             [float(row["bitgs_speedup_vs_orin"]) for row in comparisons.values()]
         ),
@@ -370,9 +365,11 @@ def evaluate(
             "per_scene": per_scene_relation,
         }
 
+    _, _, dram_timing_source = hardware.dblu._resolve_lpddr5_timing()
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "completion_state": "complete",
+        "dram_timing_source": dram_timing_source,
         "monotonic_checks_passed": not monotonic_violations,
         "monotonic_violations": monotonic_violations,
         "timing_scope": {

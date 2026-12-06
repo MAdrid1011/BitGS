@@ -1,7 +1,0 @@
-method,six_scene_geomean_speedup_vs_orin
-AGX Orin,1.0
-Orin + SizeGS,1.2531067248830736
-Orin + BitGS Dataflow,1.3000198457161067
-DeGS-64,2.833531649828246
-DeGS-64 + SizeGS,3.2220293284578467
-BitGS,7.00888485015669

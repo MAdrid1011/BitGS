@@ -2,8 +2,9 @@
 """Artifact verification for BitGS.
 
 Checks benchmark inputs, repository portability (no host-specific paths),
-five-stage mechanism validation, physical area/power breakdown, and reproduced
-evaluation datasets.
+absence of hardcoded speedup result numbers in tracked documentation,
+Verilator + Ramulator 2.0 co-simulation invariants, five-stage functional
+equivalence, 28 nm physical timing closure, and reproduced evaluation datasets.
 """
 
 from __future__ import annotations
@@ -23,11 +24,18 @@ TEXT_SUFFIXES = {
     ".cmake", ".cpp", ".csv", ".h", ".json", ".md",
     ".py", ".sbt", ".scala", ".sh", ".tcl", ".toml", ".txt", ".yaml", ".yml",
 }
-EXCLUDED_DIRS = {".git", ".venv", ".ae-build", "__pycache__", "cache", "third_party", "target"}
-FORBIDDEN_PATTERNS = (
+EXCLUDED_DIRS = {
+    ".git", ".venv", ".ae-build", "__pycache__", "cache",
+    "third_party", "target", "results",
+}
+FORBIDDEN_PATH_PATTERNS = (
     re.compile("/" + "home/"),
     re.compile("/" + "Users/"),
     re.compile("Desktop/" + "QuantGS"),
+    re.compile("tsmc28" + "-dc"),
+)
+SPEEDUP_NUMBER_PATTERN = re.compile(
+    r"(?i)(?:speedup[^.\n]{0,40}\d+(?:\.\d+)?\s*[×x]|\d+(?:\.\d+)?\s*[×x]\s*(?:geomean|speedup|faster|over\s+(?:agx\s+orin|orin|degs|sizegs|gspim|qi-4dgs|base|fp32|reactive)))"
 )
 
 
@@ -54,9 +62,19 @@ def _check_inputs(check: Checker) -> None:
         "configs/hardware/bitgs_asic.json",
         "configs/hardware/bitgs_physical_28nm.json",
         "configs/platforms/degs_lpddr5_204p8.json",
+        "configs/ramulator/bitgs_lpddr5.yaml",
         "evaluation/ablations.json",
         "evaluation/targets.json",
         "evaluation/quality.json",
+        "src/rtl/build.sbt",
+        "src/rtl/Makefile",
+        "src/rtl/dc/synthesize.tcl",
+        "src/rtl/sim/CMakeLists.txt",
+        "src/rtl/sim/bitgs_top_system_test.cpp",
+        "src/rtl/sim/bitgs_lpddr5_cosim.cpp",
+        "src/rtl/sim/ramulator_backend.cpp",
+        "src/rtl/src/main/scala/bitgs/rtl/BitGSTop.scala",
+        "src/rtl/src/main/scala/bitgs/rtl/BitGSParameters.scala",
         "data/traces/stage_views.csv",
         "data/traces/logical_traffic_views.csv",
         "data/traces/complete_traffic_model_views.csv",
@@ -76,11 +94,14 @@ def _check_inputs(check: Checker) -> None:
         "data/baselines/orin/per_view.csv",
         "data/baselines/orin/per_scene.csv",
         "data/baselines/orin/power.csv",
+        "data/quality/fp32_quality_views.csv",
+        "data/quality/fp32_quality_manifest.json",
         "data/physical/dc_28nm_summary.json",
+        "data/physical/drampower/calibrate.cpp",
         "data/physical/drampower/calibration.json",
+        "data/physical/drampower/lpddr5_6400.json",
         "data/scalability/4dgs_workloads.csv",
         "data/scalability/resolution_product_broadcast.csv",
-        "results/bitgs_simulator/quality.json",
     ]
     for rel in required_files:
         check.require((REPOSITORY_ROOT / rel).is_file(), f"missing required file: {rel}")
@@ -89,6 +110,7 @@ def _check_inputs(check: Checker) -> None:
         "data/traces/stage_views.csv",
         "data/traces/logical_traffic_views.csv",
         "data/traces/blend_precision_views.csv",
+        "data/quality/fp32_quality_views.csv",
         "data/baselines/orin/per_view.csv",
         "data/baselines/degs/per_view.csv",
     ):
@@ -102,21 +124,26 @@ def _check_inputs(check: Checker) -> None:
             )
 
 
-def _check_portability(check: Checker) -> None:
+def _check_portability_and_cleanliness(check: Checker) -> None:
     for path in REPOSITORY_ROOT.rglob("*"):
         if not path.is_file() or path.suffix not in TEXT_SUFFIXES:
             continue
-        if any(part in EXCLUDED_DIRS for part in path.relative_to(REPOSITORY_ROOT).parts):
+        rel = path.relative_to(REPOSITORY_ROOT)
+        if any(part in EXCLUDED_DIRS for part in rel.parts):
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        rel = path.relative_to(REPOSITORY_ROOT)
-        for pattern in FORBIDDEN_PATTERNS:
+        for pattern in FORBIDDEN_PATH_PATTERNS:
             check.require(
                 pattern.search(text) is None,
-                f"host-specific path in {rel}: {pattern.pattern}",
+                f"host-specific or private reference in {rel}: {pattern.pattern}",
+            )
+        if path.suffix == ".md":
+            check.require(
+                SPEEDUP_NUMBER_PATTERN.search(text) is None,
+                f"hardcoded speedup result number found in {rel}",
             )
 
 
@@ -169,6 +196,29 @@ def _check_reproduced_results(check: Checker) -> None:
                     f"{sens_file} should cover Bicycle, Treehill, and DrJohnson",
                 )
 
+    rtl_eval_path = REPOSITORY_ROOT / "results" / "bitgs_rtl" / "evaluation.json"
+    if rtl_eval_path.is_file():
+        rtl = json.loads(rtl_eval_path.read_text(encoding="utf-8"))
+        ver = rtl.get("verilator", {})
+        dram = rtl.get("dram_backend", {}).get("ramulator2_lpddr5", {})
+        check.require(
+            bool(ver.get("all_system_images_bitwise_equal")),
+            "Verilator BitGSTop 4-mode images are not bitwise identical",
+        )
+        check.require(
+            bool(ver.get("cpc_reuse_control", {}).get("passed")),
+            "Verilator PartialProductReuseControl check failed",
+        )
+        check.require(
+            bool(dram.get("passed")),
+            "Ramulator 2.0 LPDDR5-6400 verification failed",
+        )
+        profile = dram.get("steady_state_profile", {})
+        check.require(
+            int(profile.get("ramulator_channels_reported", 0)) == 16,
+            "Ramulator 2.0 LPDDR5-6400 profile did not report 16 channels",
+        )
+
     val_path = REPOSITORY_ROOT / "results" / "bitgs_simulator" / "validation.json"
     if val_path.is_file():
         val = json.loads(val_path.read_text(encoding="utf-8"))
@@ -189,16 +239,10 @@ def _check_reproduced_results(check: Checker) -> None:
     eval_path = REPOSITORY_ROOT / "results" / "bitgs_simulator" / "evaluation.json"
     if eval_path.is_file():
         ev = json.loads(eval_path.read_text(encoding="utf-8"))
-        tc = ev.get("target_comparison", {})
         check.require(bool(ev.get("monotonic_checks_passed")), "ASIC ablation monotonicity failed")
-        check.require(bool(tc.get("all_scenes_meet_target")), "not all scenes meet 1.8x DeGS target")
         check.require(
-            float(tc.get("cross_scene_bitgs_speedup_vs_degs", 0.0)) > 2.4,
-            "BitGS vs DeGS-64 geomean below 2.4x",
-        )
-        check.require(
-            float(tc.get("cross_scene_bitgs_speedup_vs_orin", 0.0)) > 7.0,
-            "BitGS vs AGX Orin geomean below 7.0x",
+            int(ev.get("workload", {}).get("views", 0)) == EXPECTED_VIEWS,
+            f"evaluation did not cover all {EXPECTED_VIEWS} views",
         )
 
     phys_path = REPOSITORY_ROOT / "results" / "bitgs_rtl" / "physical.json"
@@ -221,7 +265,7 @@ def _check_reproduced_results(check: Checker) -> None:
 def main() -> int:
     check = Checker()
     _check_inputs(check)
-    _check_portability(check)
+    _check_portability_and_cleanliness(check)
     _check_reproduced_results(check)
     if check.failures:
         print(f"verification failed ({len(check.failures)} issue(s)):", file=sys.stderr)

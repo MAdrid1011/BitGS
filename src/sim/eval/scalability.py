@@ -517,8 +517,10 @@ def evaluate_4dgs_scalability(
         bitgs_fps = clock_hz / interval
         orin_ms = float(src["orin_ms"])
         orin_fps = 1000.0 / orin_ms
-        qi_sp = float(src["qi_speedup_vs_orin"])
-        gspim_sp = float(src["gspim_speedup_vs_orin"])
+        qi_fps = float(src["qi_fps"])
+        gspim_fps = float(src["gspim_fps"])
+        qi_sp = qi_fps / orin_fps
+        gspim_sp = gspim_fps / orin_fps
         rows.append(
             {
                 "scene": src["scene"],
@@ -526,12 +528,14 @@ def evaluate_4dgs_scalability(
                 "gaussians": gaussians,
                 "visible_gaussians": visible,
                 "orin_fps": orin_fps,
+                "qi_fps": qi_fps,
+                "gspim_fps": gspim_fps,
                 "qi_speedup_vs_orin": qi_sp,
                 "gspim_speedup_vs_orin": gspim_sp,
                 "bitgs_fps": bitgs_fps,
                 "bitgs_speedup_vs_orin": bitgs_fps / orin_fps,
-                "bitgs_speedup_vs_qi": (bitgs_fps / orin_fps) / qi_sp,
-                "bitgs_speedup_vs_gspim": (bitgs_fps / orin_fps) / gspim_sp,
+                "bitgs_speedup_vs_qi": bitgs_fps / qi_fps,
+                "bitgs_speedup_vs_gspim": bitgs_fps / gspim_fps,
                 "gtu_ms": gtu * 1000.0 / clock_hz,
                 "ppu_ms": ppu_c * 1000.0 / clock_hz,
                 "qisu_ms": qisu_c * 1000.0 / clock_hz,

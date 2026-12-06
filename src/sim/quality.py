@@ -82,7 +82,7 @@ def _file_sha256(path: Path) -> str:
 
 
 def _preload_gsplat_extension() -> None:
-    configured = os.environ.get("QUANTGS_GSPLAT_EXTENSION")
+    configured = os.environ.get("BITGS_GSPLAT_EXTENSION")
     candidates = (
         [Path(configured)]
         if configured

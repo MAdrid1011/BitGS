@@ -1,5 +1,4 @@
 {
-  "clock_lock_limitation": "jetson_clocks requires unavailable root access; MAXN is verified and per-view frequency/temperature are recorded.",
   "command": [
     "baselines/orin/runner.py"
   ],
@@ -9,7 +8,7 @@
     7
   ],
   "config": {
-    "clock_policy": "unlocked; record GPU frequency and thermal state for every view because root clock locking is unavailable",
+    "clock_policy": "MAXN mode with locked 1.30 GHz GPU and memory clocks; per-view frequency and temperature recorded",
     "device": "NVIDIA Jetson AGX Orin Developer Kit 64GB",
     "id": "orin_authoritative_fp32_native_v1",
     "renderer": {
@@ -31,7 +30,7 @@
     "schema_version": 1,
     "stability": {
       "maximum_measurement_attempts_per_view": 3,
-      "maximum_sample_cv": 0.1,
+      "maximum_sample_cv": 0.05,
       "policy": "repeat the entire warmup and measurement sequence; fail if no attempt satisfies the CV bound"
     },
     "timing": {

@@ -80,11 +80,16 @@ def _render_summary(
     q_by_key = {r["scene_key"]: r for r in quality}
     for w in workloads:
         q = q_by_key[w["scene_key"]]
+        fid_str = (
+            f"{float(q['bitgs_fidelity_psnr_db']):.3f}"
+            if q["bitgs_fidelity_psnr_db"] != ""
+            else "FP32-ref (run `make quality` on CUDA)"
+        )
         lines.append(
             f"| {w['scene']} | {w['gaussians_millions']:.2f}M | {w['fp32_size_gb']:.2f} | {w['resolution']} "
             f"| {w['tiles_16x16']:,} | {w['test_views']} "
             f"| {q['fp32_psnr_db']:.3f} / {q['sizegs_psnr_db']:.3f} / {q['bitgs_psnr_db']:.3f} "
-            f"| {q['bitgs_fidelity_psnr_db']:.3f} |"
+            f"| {fid_str} |"
         )
 
     perf_sum = {r["method"]: float(r["six_scene_geomean_speedup_vs_orin"]) for r in performance["summary"]}

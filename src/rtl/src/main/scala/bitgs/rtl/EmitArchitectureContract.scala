@@ -3,9 +3,8 @@ package bitgs.rtl
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
 
-/** Emits the production RTL parameters consumed by the cycle model. The
-  * generated contract is compared with configs/hardware/bitgs_asic.json by
-  * the AE gate so Chisel and PyTorch cannot silently drift apart.
+/** Emits the production Chisel RTL parameters for contract verification against
+  * configs/hardware/bitgs_asic.json so RTL and co-simulation stay synchronized.
   */
 object EmitArchitectureContract extends App {
   private val parameters = BitGSParameters()
