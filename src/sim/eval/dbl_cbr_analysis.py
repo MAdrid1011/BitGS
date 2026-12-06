@@ -10,11 +10,10 @@ import random
 import statistics
 from typing import Any
 
-from ..config import ARTIFACT_ROOT
+from ..dynamic import RoundingFeatureCam
 from .common import (
     SCENES,
     data_path,
-    geomean,
     index_views,
     read_csv,
     read_json,
@@ -25,61 +24,10 @@ from .common import (
 
 COLOR_STREAMS = 3
 VISIBILITY_STREAMS = 4
-TECH1_METHODS = ("SizeGS", "Analytic-Bound", "Addr-Cache + Reactive", "DBL")
-DBL_MICRO_STEPS = ("Reactive", "+RRM", "+RRM+RBG", "+RF-CAM")
+DBL_STRATEGIES = ("SizeGS", "Analytic-Bound", "Addr-Cache + Reactive", "DBL")
+DBL_MECHANISM_STEPS = ("Reactive", "+RRM", "+RRM+RBG", "+RF-CAM")
 CBR_STRATEGIES = ("FP32", "Uniform-Bit", "Diag-NoCPC", "CBR")
-CBR_MICRO_STEPS = ("FP32", "+DPPA", "+CPC", "+GCU-Reconf")
-
-
-@dataclass
-class CamEntry:
-    stream: int
-    layer: int
-    feature: int
-    delta: int
-    recent: bool = True
-
-
-class RoundingFeatureCam:
-    """Nearest thermometer-feature lookup with CLOCK replacement."""
-
-    def __init__(self, entries: int) -> None:
-        self.capacity = entries
-        self.entries: list[CamEntry] = []
-        self.clock_hand = 0
-
-    def query(self, stream: int, layer: int, feature: int) -> int | None:
-        selected = -1
-        best_dist = 1 << 30
-        best_delta = -1
-        for idx, entry in enumerate(self.entries):
-            if entry.stream != stream or entry.layer != layer:
-                continue
-            dist = abs(entry.feature - feature)
-            if dist < best_dist or (dist == best_dist and entry.delta > best_delta):
-                selected = idx
-                best_dist = dist
-                best_delta = entry.delta
-        if selected < 0:
-            return None
-        self.entries[selected].recent = True
-        return self.entries[selected].delta
-
-    def update(self, stream: int, layer: int, feature: int, delta: int) -> None:
-        for entry in self.entries:
-            if (entry.stream, entry.layer, entry.feature) == (stream, layer, feature):
-                entry.delta = max(entry.delta, delta)
-                entry.recent = True
-                return
-        value = CamEntry(stream, layer, feature, delta)
-        if len(self.entries) < self.capacity:
-            self.entries.append(value)
-            return
-        while self.entries[self.clock_hand].recent:
-            self.entries[self.clock_hand].recent = False
-            self.clock_hand = (self.clock_hand + 1) % self.capacity
-        self.entries[self.clock_hand] = value
-        self.clock_hand = (self.clock_hand + 1) % self.capacity
+CBR_MECHANISM_STEPS = ("FP32", "+DPPA", "+CPC", "+GCU-Reconf")
 
 
 @dataclass(frozen=True)
@@ -325,15 +273,14 @@ def _replay_stage4_task(
     return key, _replay_stage4_view(key, pair_rows, logical, config)
 
 
-def generate_fig11_dbl_analysis(
+def evaluate_dbl_analysis(
     evaluation: dict[str, Any],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 11(a,b): DBL strategy comparison and 4-step Stage-4 micro-ablation."""
+    """DBL loading strategy comparison and Stage 4 unit breakdown (RRM, RBG, RF-CAM)."""
     config = _load_replay_config(evaluation)
     hardware = evaluation["resolved_configuration"]["hardware"]
 
-    # SizeGS profiles and DeGS traffic ratio
     sizegs_bits: dict[str, float] = {}
     for path in sorted(data_path("baselines", "sizegs", "profiles").glob("*.json")):
         prof = read_json(path)
@@ -358,37 +305,36 @@ def generate_fig11_dbl_analysis(
             )
 
     base = index_views(evaluation["per_view"]["asic_base"])
-    tech1 = index_views(evaluation["per_view"]["asic_dynamic_loading"])
+    dbl_only = index_views(evaluation["per_view"]["asic_dynamic_loading"])
 
     tasks = [(key, pair_rows[key], logical[key], config) for key in sorted(logical)]
     workers = min(os.cpu_count() or 1, 8)
     with ProcessPoolExecutor(max_workers=workers) as pool:
         replayed = dict(pool.map(_replay_stage4_task, tasks))
 
-    # Fig. 11(a) strategy comparison
     strat_per_view: list[dict[str, Any]] = []
     micro_per_view: list[dict[str, Any]] = []
     for key in sorted(replayed):
         d = replayed[key]
         base_bytes = float(base[key]["dblu_logical_bytes"])
-        formal_ratio = float(tech1[key]["dblu_logical_bytes"]) / base_bytes
+        dbl_ratio = float(dbl_only[key]["dblu_logical_bytes"]) / base_bytes
         analytic_ratio = min(
             1.0,
-            formal_ratio
+            dbl_ratio
             * float(d["analytic_average_bits"])
             / float(d["bitgs_average_bits"])
             * float(d["analytic_bursts"])
             / float(d["rbg_bursts"]),
         )
         reactive_ratio = (
-            formal_ratio
+            dbl_ratio
             * float(d["actual_average_bits"])
             / float(d["bitgs_average_bits"])
             * float(d["address_cache_bursts"])
             / float(d["rbg_bursts"])
         )
         rrm_ratio = (
-            formal_ratio
+            dbl_ratio
             * float(d["actual_average_bits"])
             / float(d["bitgs_average_bits"])
             * float(d["rrm_only_bursts"])
@@ -398,9 +344,9 @@ def generate_fig11_dbl_analysis(
             "SizeGS": (sizegs_bits[key[0]], sizegs_traffic[key]),
             "Analytic-Bound": (float(d["analytic_average_bits"]), analytic_ratio),
             "Addr-Cache + Reactive": (float(d["actual_average_bits"]), reactive_ratio),
-            "DBL": (float(d["bitgs_average_bits"]), formal_ratio),
+            "DBL": (float(d["bitgs_average_bits"]), dbl_ratio),
         }
-        for method in TECH1_METHODS:
+        for method in DBL_STRATEGIES:
             bits, ratio = method_vals[method]
             strat_per_view.append(
                 {
@@ -416,12 +362,11 @@ def generate_fig11_dbl_analysis(
                 }
             )
 
-        # Fig. 11(b) 4-step micro-ablation
         step_ratios = {
             "Reactive": reactive_ratio,
             "+RRM": rrm_ratio,
             "+RRM+RBG": analytic_ratio,
-            "+RF-CAM": formal_ratio,
+            "+RF-CAM": dbl_ratio,
         }
         full_event_scale = int(logical[key]["hit_contributions"]) * 3 / int(d["sampled_rgb_fmas"])
         ctrl_reqs = {
@@ -438,9 +383,9 @@ def generate_fig11_dbl_analysis(
                 * int(hardware["dblu"]["request_merge_cycles"])
                 / int(hardware["dblu"]["request_merge_entries"])
             )
-            for step in DBL_MICRO_STEPS
+            for step in DBL_MECHANISM_STEPS
         }
-        for step in DBL_MICRO_STEPS:
+        for step in DBL_MECHANISM_STEPS:
             micro_per_view.append(
                 {
                     "step": step,
@@ -461,7 +406,7 @@ def generate_fig11_dbl_analysis(
             )
 
     strat_per_scene: list[dict[str, Any]] = []
-    for method in TECH1_METHODS:
+    for method in DBL_STRATEGIES:
         for scene in SCENES:
             rows = [r for r in strat_per_view if r["method"] == method and r["scene"] == scene]
             drows = [replayed[k] for k in replayed if k[0] == scene]
@@ -504,7 +449,7 @@ def generate_fig11_dbl_analysis(
             for r in micro_per_view
             if r["scene"] == scene and r["step"] == "Reactive"
         )
-        for step in DBL_MICRO_STEPS:
+        for step in DBL_MECHANISM_STEPS:
             rows = [r for r in micro_per_view if r["scene"] == scene and r["step"] == step]
             mean_cyc = statistics.fmean(float(r["stage4_cycles"]) for r in rows)
             micro_per_scene.append(
@@ -537,8 +482,8 @@ def generate_fig11_dbl_analysis(
                 }
             )
 
-    write_csv(output_dir / "fig11a_dbl_strategy_per_scene.csv", strat_per_scene)
-    write_csv(output_dir / "fig11b_dbl_microablation_per_scene.csv", micro_per_scene)
+    write_csv(output_dir / "dbl_strategy_comparison.csv", strat_per_scene)
+    write_csv(output_dir / "dbl_mechanism_breakdown.csv", micro_per_scene)
     dbl_per_view = {
         (r["scene"], int(r["view_index"])): r for r in strat_per_view if r["method"] == "DBL"
     }
@@ -555,11 +500,11 @@ def generate_fig11_dbl_analysis(
     }
 
 
-def generate_fig12_dbl_worst_case(
+def evaluate_dbl_worst_case(
     evaluation: dict[str, Any],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 12: All-138-view +DBL single-frame speedup distribution & worst-case breakdown."""
+    """All-138-view +DBL single-frame speedup ranking and worst-view module breakdown."""
     variants = {
         "Base": index_views(evaluation["per_view"]["asic_base"]),
         "+DBL": index_views(evaluation["per_view"]["asic_dynamic_loading"]),
@@ -608,8 +553,8 @@ def generate_fig12_dbl_worst_case(
                 }
             )
 
-    write_csv(output_dir / "fig12_dbl_view_ranking.csv", ranking)
-    write_csv(output_dir / "fig12_dbl_worst_case_breakdown.csv", breakdown)
+    write_csv(output_dir / "dbl_worst_case_ranking.csv", ranking)
+    write_csv(output_dir / "dbl_worst_case_breakdown.csv", breakdown)
     return {"worst": worst, "ranking": ranking, "breakdown": breakdown}
 
 
@@ -617,11 +562,11 @@ def _diagonal_prefix_blocks(round_count: int, digits: int) -> int:
     return sum(min(d + 1, 2 * digits - 1 - d, digits) for d in range(round_count))
 
 
-def generate_fig13_and_fig14_cbr(
+def evaluate_cbr_analysis(
     evaluation: dict[str, Any],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 13 (CBR strategy + hardware micro-ablation) and Fig. 14 (CBR worst case + Spearman)."""
+    """CBR strategy comparison, Stage 5 unit breakdown, and worst-case Spearman analysis."""
     hardware = evaluation["resolved_configuration"]["hardware"]
     cbru = hardware["cbru"]
     digits = int(cbru["digits_per_operand"])
@@ -641,8 +586,8 @@ def generate_fig13_and_fig14_cbr(
     dyn_v = index_views(evaluation["per_view"]["asic_dynamic_loading"])
     bitgs_v = index_views(evaluation["per_view"]["asic_bitgs"])
 
-    fig13_views: list[dict[str, Any]] = []
-    fig14_ranking: list[dict[str, Any]] = []
+    cbr_views: list[dict[str, Any]] = []
+    worst_ranking: list[dict[str, Any]] = []
 
     for key in sorted(logical):
         updates = 0
@@ -680,7 +625,6 @@ def generate_fig13_and_fig14_cbr(
         coord_fixed_slots = coord_blocks / fixed_util
         common_gcu = math.ceil(full_hits / gcu_width)
 
-        # Fig. 13(a) strategy comparison under DBL-enabled iso-64-slot envelope
         strat_work = {
             "FP32": base_blocks,
             "Uniform-Bit": full_hits * (uniform_blk / updates),
@@ -710,7 +654,7 @@ def generate_fig13_and_fig14_cbr(
             "CBR": int(bitgs_v[key]["cbru_cycles"]),
         }
         for s in CBR_STRATEGIES:
-            fig13_views.append(
+            cbr_views.append(
                 {
                     "panel": "strategy",
                     "configuration": s,
@@ -739,17 +683,17 @@ def generate_fig13_and_fig14_cbr(
             "+CPC": math.ceil(full_hits / (resident * check_ctx)),
             "+GCU-Reconf": int(bitgs_v[key]["cbru_rounding_check_cycles"]),
         }
-        m_prod = {s: math.ceil(m_work[s] / (m_dppas[s] * multipliers)) for s in CBR_MICRO_STEPS}
+        m_prod = {s: math.ceil(m_work[s] / (m_dppas[s] * multipliers)) for s in CBR_MECHANISM_STEPS}
         m_cyc = {
             "FP32": int(dyn_v[key]["cbru_cycles"]),
             "+DPPA": max(m_prod["+DPPA"], m_gcu["+DPPA"], m_chk["+DPPA"]),
             "+CPC": max(m_prod["+CPC"], m_gcu["+CPC"], m_chk["+CPC"]),
             "+GCU-Reconf": int(bitgs_v[key]["cbru_cycles"]),
         }
-        for s in CBR_MICRO_STEPS:
-            fig13_views.append(
+        for s in CBR_MECHANISM_STEPS:
+            cbr_views.append(
                 {
-                    "panel": "micro_ablation",
+                    "panel": "mechanism_breakdown",
                     "configuration": s,
                     "scene": key[0],
                     "view_index": key[1],
@@ -761,7 +705,7 @@ def generate_fig13_and_fig14_cbr(
                 }
             )
 
-        fig14_ranking.append(
+        worst_ranking.append(
             {
                 "scene": key[0],
                 "view_index": key[1],
@@ -777,10 +721,10 @@ def generate_fig13_and_fig14_cbr(
             }
         )
 
-    fig13_per_scene: list[dict[str, Any]] = []
-    for panel, configs in (("strategy", CBR_STRATEGIES), ("micro_ablation", CBR_MICRO_STEPS)):
+    cbr_per_scene: list[dict[str, Any]] = []
+    for panel, configs in (("strategy", CBR_STRATEGIES), ("mechanism_breakdown", CBR_MECHANISM_STEPS)):
         for scene in SCENES:
-            srows = [r for r in fig13_views if r["panel"] == panel and r["scene"] == scene]
+            srows = [r for r in cbr_views if r["panel"] == panel and r["scene"] == scene]
             fp32_cyc = sum(int(r["s5_cycles"]) for r in srows if r["configuration"] == "FP32")
             base_blk = sum(float(r["effective_4x4_blocks"]) for r in srows if r["configuration"] == "FP32")
             for cfg in configs:
@@ -794,7 +738,7 @@ def generate_fig13_and_fig14_cbr(
                     for r in rows
                     if r["fixed_channel_slot_utilization"] != ""
                 ]
-                fig13_per_scene.append(
+                cbr_per_scene.append(
                     {
                         "panel": panel,
                         "configuration": cfg,
@@ -818,22 +762,22 @@ def generate_fig13_and_fig14_cbr(
                     }
                 )
 
-    fig14_ranking.sort(
+    worst_ranking.sort(
         key=lambda r: (float(r["cbr_marginal_single_frame_speedup"]), float(r["cbr_marginal_s5_speedup"]), r["scene"], int(r["view_index"]))
     )
-    for idx, row in enumerate(fig14_ranking, start=1):
+    for idx, row in enumerate(worst_ranking, start=1):
         row["rank_from_worst"] = idx
 
-    worst = fig14_ranking[0]
+    worst = worst_ranking[0]
     wkey = (str(worst["scene"]), int(worst["view_index"]))
     base_lat = int(base_v[wkey]["latency_cycles"])
-    fig14_breakdown: list[dict[str, Any]] = []
+    worst_breakdown: list[dict[str, Any]] = []
     for vname, vmap in (("Base", base_v), ("+DBL", dyn_v), ("BitGS", bitgs_v)):
         row = vmap[wkey]
         lat = int(row["latency_cycles"])
         for mod in ("ppu", "qisu", "dblu", "cbru"):
             cyc = int(row[f"{mod}_cycles"])
-            fig14_breakdown.append(
+            worst_breakdown.append(
                 {
                     "scene": wkey[0],
                     "view_index": wkey[1],
@@ -848,25 +792,25 @@ def generate_fig13_and_fig14_cbr(
 
     spearman = {
         "speedup_vs_post_reuse_blocks": spearman_rho(
-            [float(r["cbr_marginal_single_frame_speedup"]) for r in fig14_ranking],
-            [float(r["cbr_average_4x4_blocks_per_channel"]) for r in fig14_ranking],
+            [float(r["cbr_marginal_single_frame_speedup"]) for r in worst_ranking],
+            [float(r["cbr_average_4x4_blocks_per_channel"]) for r in worst_ranking],
         ),
         "speedup_vs_reuse_retention": spearman_rho(
-            [float(r["cbr_marginal_single_frame_speedup"]) for r in fig14_ranking],
-            [float(r["partial_product_reuse_ratio"]) for r in fig14_ranking],
+            [float(r["cbr_marginal_single_frame_speedup"]) for r in worst_ranking],
+            [float(r["partial_product_reuse_ratio"]) for r in worst_ranking],
         ),
         "speedup_vs_rgb_diagonal_spread": spearman_rho(
-            [float(r["cbr_marginal_single_frame_speedup"]) for r in fig14_ranking],
-            [float(r["average_channel_diagonal_spread"]) for r in fig14_ranking],
+            [float(r["cbr_marginal_single_frame_speedup"]) for r in worst_ranking],
+            [float(r["average_channel_diagonal_spread"]) for r in worst_ranking],
         ),
     }
 
-    write_csv(output_dir / "fig13_cbr_analysis_per_scene.csv", fig13_per_scene)
-    write_csv(output_dir / "fig14_cbr_view_ranking.csv", fig14_ranking)
-    write_csv(output_dir / "fig14_cbr_worst_case_breakdown.csv", fig14_breakdown)
+    write_csv(output_dir / "cbr_strategy_and_mechanism_analysis.csv", cbr_per_scene)
+    write_csv(output_dir / "cbr_worst_case_ranking.csv", worst_ranking)
+    write_csv(output_dir / "cbr_worst_case_breakdown.csv", worst_breakdown)
     return {
-        "fig13_per_scene": fig13_per_scene,
-        "fig14_worst": worst,
-        "fig14_ranking": fig14_ranking,
-        "fig14_spearman": spearman,
+        "per_scene": cbr_per_scene,
+        "worst": worst,
+        "ranking": worst_ranking,
+        "spearman": spearman,
     }

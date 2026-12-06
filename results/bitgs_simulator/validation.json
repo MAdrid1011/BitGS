@@ -1,14 +1,58 @@
 {
   "asic_complete_monotonic": true,
-  "codec_max_abs_residual": 3.814697265625e-06,
-  "codec_mean_abs_residual": 1.0389636599938967e-06,
-  "coordinated_mean_blocks": 24.260660807291664,
-  "coordinated_mean_refinement_layers": 3.99560546875,
-  "diagonal_bitwise_checksum": 8171296110264,
-  "diagonal_mean_blocks": 24.265055338541664,
-  "dynamic_feature_hits": 60,
-  "dynamic_feature_misses": 16,
-  "dynamic_layer_reads": 256,
-  "dynamic_load_requests": 76,
+  "stage1_gtu": {
+    "gaussians": 80,
+    "initial_effective_bits": 10.5,
+    "max_opacity_abs_error": 8.579548498310885e-07,
+    "max_position_abs_error": 1.8996414650196414e-06,
+    "max_quaternion_angle_rad": 1.1115107654912326e-06,
+    "max_scale_abs_error": 1.3359398336187933e-07,
+    "refinement_effective_bits_per_layer": 4.5
+  },
+  "stage2_ppu": {
+    "copu_assists": 2,
+    "culled_gaussians": 2,
+    "exact_tile_bound_mismatches": 0,
+    "mean_position_layers": 0.3974358974358974,
+    "mean_shape_layers": 0.08974358974358974,
+    "microprogram_batches": {
+      "coarse": 5,
+      "combined": 3,
+      "position": 5,
+      "shape": 1
+    },
+    "released_groups": 5,
+    "visible_records": 78
+  },
+  "stage3_qisu": {
+    "dram_spill_reads": 158,
+    "dram_spill_writes": 82,
+    "exact_order_match": true,
+    "fifo_flushes": 9,
+    "refinement_requests": 333,
+    "sift_down_steps": 2144,
+    "tile_gaussians": 300
+  },
+  "stage4_dblu": {
+    "layer_reads": 256,
+    "load_requests": 76,
+    "rbg_burst_utilization": 0.125,
+    "rbg_issued_bursts": 16,
+    "rf_cam_hits": 60,
+    "rf_cam_misses": 16,
+    "rrm_merged_requests": 6
+  },
+  "stage5_cbru": {
+    "active_dppa_budget": 64,
+    "cancelled_refinement_layers": 36,
+    "coordinated_mean_blocks_per_channel": 25.337239583333332,
+    "coordinated_mean_refinement_layers": 3.953125,
+    "diagonal_mean_blocks_per_channel": 25.40234375,
+    "tile_cpc_cycles": 1233,
+    "tile_cpc_multiplier_utilization": 0.8086069434182629,
+    "tile_fp32_bit_mismatches": 0,
+    "tile_reuse_table_fallbacks": 3,
+    "tile_reuse_table_hits": 16842
+  },
   "views": 138
 }

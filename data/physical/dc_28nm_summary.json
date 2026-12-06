@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "provenance": "Synopsys Design Compiler 28 nm (TT 0.8 V 25 C NLDM) post-synthesis area, power, and timing closure at 1.0 GHz",
+  "source": "Synopsys Design Compiler 28 nm (TT 0.8 V 25 C NLDM) post-synthesis area, power, and timing closure at 1.0 GHz",
   "timing": {
     "cbru_control": {
       "critical_path_ns": 0.9208,
@@ -73,8 +73,8 @@
         {"component": "PRU (16-lane)", "area_mm2": 0.0890280719, "power_mw": 49.343999999999994},
         {"component": "Ready Queues (3\u00d732-entry)", "area_mm2": 0.06935947170000001, "power_mw": 10.763},
         {"component": "Projection State Access Logic", "area_mm2": 0.09843119530000001, "power_mw": 19.176},
-        {"component": "Task Packer", "area_mm2": 0.006666030000000045, "power_mw": 3.4700000000000273},
-        {"component": "Completion Compactor", "area_mm2": 0.0033242581, "power_mw": 0.214}
+        {"component": "Batch Packing Unit", "area_mm2": 0.006666030000000045, "power_mw": 3.4700000000000273},
+        {"component": "Visibility Compaction Unit", "area_mm2": 0.0033242581, "power_mw": 0.214}
       ]
     },
     "QISU": {
@@ -99,8 +99,8 @@
       "area_mm2": 2.0865103484,
       "power_mw": 963.021,
       "children": [
-        {"component": "GCU (6-lane, reconfigurable)", "area_mm2": 0.20241849599999995, "power_mw": 140.10199999999998},
-        {"component": "DPPA Array (\u00d746 resident)", "area_mm2": 1.6895276936, "power_mw": 765.914},
+        {"component": "GCU (6-lane)", "area_mm2": 0.20241849599999995, "power_mw": 140.10199999999998},
+        {"component": "DPPA Array (\u00d746)", "area_mm2": 1.6895276936, "power_mw": 765.914},
         {"component": "CPC Compaction Network", "area_mm2": 0.19456415880000003, "power_mw": 57.005}
       ]
     }

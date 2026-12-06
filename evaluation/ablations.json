@@ -4,10 +4,10 @@
     "asic": "asic_base"
   },
   "variants": [
-    {"id": "asic_base", "backend": "asic", "dynamic_loading": false, "bit_rendering": false, "role": "hardware_control"},
-    {"id": "asic_dynamic_loading", "backend": "asic", "dynamic_loading": true, "bit_rendering": false, "role": "technique_1"},
-    {"id": "asic_bit_rendering", "backend": "asic", "dynamic_loading": false, "bit_rendering": true, "role": "technique_2"},
-    {"id": "asic_bitgs", "backend": "asic", "dynamic_loading": true, "bit_rendering": true, "role": "complete"}
+    {"id": "asic_base", "backend": "asic", "dynamic_loading": false, "bit_rendering": false, "role": "base_asic"},
+    {"id": "asic_dynamic_loading", "backend": "asic", "dynamic_loading": true, "bit_rendering": false, "role": "dbl"},
+    {"id": "asic_bit_rendering", "backend": "asic", "dynamic_loading": false, "bit_rendering": true, "role": "cbr"},
+    {"id": "asic_bitgs", "backend": "asic", "dynamic_loading": true, "bit_rendering": true, "role": "bitgs"}
   ],
   "required_monotonic_relations": [
     ["asic_dynamic_loading", "asic_base"],

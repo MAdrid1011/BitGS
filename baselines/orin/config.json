@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "id": "orin_authoritative_fp32_native_v1",
+  "id": "orin_fp32_native_v1",
   "device": "NVIDIA Jetson AGX Orin Developer Kit 64GB",
   "required_compute_capability": [8, 7],
   "required_power_mode": "MAXN",

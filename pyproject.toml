@@ -5,12 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bitgs-sim"
 version = "0.1.0"
-description = "BitGS architecture simulator and paper artifact evaluation suite"
+description = "BitGS architecture simulator, functional verification, and evaluation suite"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
-numeric = ["torch>=2.6"]
 quality = [
   "torch>=2.6",
   "gsplat==1.5.3",

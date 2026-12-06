@@ -25718,28 +25718,28 @@
           "bit_rendering": false,
           "dynamic_loading": false,
           "id": "asic_base",
-          "role": "hardware_control"
+          "role": "base_asic"
         },
         {
           "backend": "asic",
           "bit_rendering": false,
           "dynamic_loading": true,
           "id": "asic_dynamic_loading",
-          "role": "technique_1"
+          "role": "dbl"
         },
         {
           "backend": "asic",
           "bit_rendering": true,
           "dynamic_loading": false,
           "id": "asic_bit_rendering",
-          "role": "technique_2"
+          "role": "cbr"
         },
         {
           "backend": "asic",
           "bit_rendering": true,
           "dynamic_loading": true,
           "id": "asic_bitgs",
-          "role": "complete"
+          "role": "bitgs"
         }
       ]
     },
@@ -25838,8 +25838,8 @@
       },
       "orin": {
         "fps_column": "fps_from_median_ms",
-        "manifest_path": "results/orin_authoritative/manifest.json",
-        "path": "results/orin_authoritative/per_scene.csv",
+        "manifest_path": "data/baselines/orin/manifest.json",
+        "path": "data/baselines/orin/per_scene.csv",
         "scene_column": "scene",
         "views_column": "views"
       },

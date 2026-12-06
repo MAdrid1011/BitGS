@@ -1,10 +1,10 @@
-# Environment
+# Environment Setup
 
-## Core Simulator & Paper Reproduction (Zero Dependencies)
+## Simulator, Mechanism Verification, and Physical Breakdown (Zero Dependencies)
 
-`make reproduce`, `make smoke`, `make verify`, and `make report-physical` require only **Python 3.10+** (standard library only). No virtual environment, PyTorch, CUDA, or third-party packages are needed.
+`make reproduce`, `make validate`, `make smoke`, `make verify`, and `make report-physical` require only **Python 3.10+** (standard library only). No virtual environment, PyTorch, CUDA, or third-party packages are needed.
 
-## Optional GPU Quality Re-Rendering
+## Optional CUDA Rendering Quality Re-Evaluation
 
 To re-render the 138 official test views from raw 3DGS checkpoints (`make prepare-data && make quality`), create a local virtual environment with CUDA-enabled PyTorch and `gsplat`:
 
@@ -13,9 +13,9 @@ To re-render the 138 official test views from raw 3DGS checkpoints (`make prepar
 source .venv/bin/activate
 ```
 
-The committed `results/bitgs_simulator/quality.json` was measured with Python 3.12, PyTorch 2.14.0+cu132, CUDA 13.2, gsplat 1.5.3, torchvision 0.29.0, LPIPS 0.1.4, NumPy 2.5.5, and Pillow 13.0.0.
+The reference quality metrics in `results/bitgs_simulator/quality.json` were measured with Python 3.12, PyTorch 2.14.0+cu132, CUDA 13.2, gsplat 1.5.3, torchvision 0.29.0, LPIPS 0.1.4, NumPy 2.5.5, and Pillow 13.0.0.
 
-## Chisel RTL, Verilator & Ramulator 2.0
+## Chisel RTL, Verilator, and Ramulator 2.0
 
 The Chisel workspace under `src/rtl/` pins sbt 1.12.4, Scala 2.13.18, Chisel 7.17.0, and firtool 1.162.0. On Ubuntu 24.04:
 

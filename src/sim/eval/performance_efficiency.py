@@ -19,47 +19,51 @@ from .common import (
     write_csv,
 )
 
-SCALAR_ATTRIBUTE_STREAMS = 3 + 3 + 4 + 1 + 3 * 16  # 59 FP32 params/Gaussian
+SCALAR_ATTRIBUTE_STREAMS = 3 + 3 + 4 + 1 + 3 * 16  # 59 FP32 parameters per Gaussian
 
-# Exact vector coordinates of the Bicycle bars in DeGS Figure 9(a,c) for GCC mapping.
-DEGS_FIG9_THROUGHPUT_BASE = 54.144531
-DEGS_FIG9_GCC_THROUGHPUT_TOP = 47.402344
-DEGS_FIG9_DEGS_THROUGHPUT_TOP = 24.875
-DEGS_FIG9_ENERGY_BASE = 129.4375
-DEGS_FIG9_GCC_ENERGY_TOP = 112.488281
-DEGS_FIG9_DEGS_ENERGY_TOP = 99.769531
+# Published DeGS vs. GCC Bicycle throughput and energy-efficiency ratios.
+DEGS_GCC_THROUGHPUT_BASE = 54.144531
+DEGS_GCC_THROUGHPUT_GCC = 47.402344
+DEGS_GCC_THROUGHPUT_DEGS = 24.875
+DEGS_GCC_ENERGY_BASE = 129.4375
+DEGS_GCC_ENERGY_GCC = 112.488281
+DEGS_GCC_ENERGY_DEGS = 99.769531
 
-# DeepScaleTool 8->28 nm and log-log 4->28 nm normalization factors (Table III).
+# DeepScaleTool 8->28 nm and log-log 4->28 nm process normalization factors.
 POWER_8_TO_28 = 1.98
 AREA_8_TO_28 = 3.43
 POWER_4_TO_28 = (28.0 / 4.0) ** (math.log(POWER_8_TO_28) / math.log(28.0 / 8.0))
 AREA_4_TO_28 = (28.0 / 4.0) ** (math.log(AREA_8_TO_28) / math.log(28.0 / 8.0))
 
 
-def generate_table1_workloads(output_dir: Path) -> list[dict[str, Any]]:
-    """Table I: Static 3DGS evaluation workloads (6 scenes, 138 official test views)."""
+def evaluate_workloads(output_dir: Path) -> list[dict[str, Any]]:
+    """Static 3DGS evaluation workloads across 6 scenes and 138 official test views."""
     logical = read_csv(data_path("traces", "logical_traffic_views.csv"))
     rows: list[dict[str, Any]] = []
     for scene in SCENES:
         selected = [r for r in logical if r["scene"] == scene]
+        gaussians = int(selected[0]["gaussians"])
+        fp32_size_gb = gaussians * SCALAR_ATTRIBUTE_STREAMS * 4 / (1024.0**3)
         rows.append(
             {
                 "scene": DISPLAY_NAMES[scene],
                 "scene_key": scene,
-                "gaussians": int(selected[0]["gaussians"]),
-                "gaussians_millions": round(int(selected[0]["gaussians"]) / 1e6, 2),
+                "gaussians": gaussians,
+                "gaussians_millions": round(gaussians / 1e6, 2),
+                "fp32_size_gb": round(fp32_size_gb, 2),
                 "width": int(selected[0]["width"]),
                 "height": int(selected[0]["height"]),
                 "resolution": f"{selected[0]['width']}x{selected[0]['height']}",
+                "tiles_16x16": int(selected[0]["tiles"]),
                 "test_views": len(selected),
             }
         )
-    write_csv(output_dir / "table1_workloads.csv", rows)
+    write_csv(output_dir / "workloads.csv", rows)
     return rows
 
 
-def generate_table2_quality(output_dir: Path) -> list[dict[str, Any]]:
-    """Table II: Rendering quality comparison (FP32, SizeGS, BitGS)."""
+def evaluate_rendering_quality(output_dir: Path) -> list[dict[str, Any]]:
+    """Rendering quality comparison across FP32, SizeGS, and BitGS."""
     bitgs_quality = read_json(ARTIFACT_ROOT / "results" / "bitgs_simulator" / "quality.json")
     sizegs_rows = {
         row["scene"]: row
@@ -89,18 +93,18 @@ def generate_table2_quality(output_dir: Path) -> list[dict[str, Any]]:
                 "bitgs_fidelity_lpips": float(bq["mean_fidelity_lpips_vgg"]),
             }
         )
-    write_csv(output_dir / "table2_quality.csv", rows)
+    write_csv(output_dir / "rendering_quality.csv", rows)
     return rows
 
 
-def generate_fig7_performance(
+def evaluate_end_to_end_performance(
     evaluation: dict[str, Any],
     orin_bitgs_views: list[dict[str, Any]],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 7: Six-method steady-state speedup and P95 frame interval across 138 views."""
+    """Six-method steady-state throughput speedup and P95 frame interval across 138 views."""
     clock_hz = int(evaluation["resolved_configuration"]["hardware"]["clock_hz"])
-    orin_rows = read_csv(ARTIFACT_ROOT / "results" / "orin_authoritative" / "per_view.csv")
+    orin_rows = read_csv(data_path("baselines", "orin", "per_view.csv"))
     sizegs_rows = [
         r
         for r in read_csv(data_path("baselines", "sizegs", "orin_per_view.csv"))
@@ -150,17 +154,17 @@ def generate_fig7_performance(
         }
         for method, speedups in scene_speedups.items()
     ]
-    write_csv(output_dir / "fig7_performance_per_scene.csv", per_scene)
-    write_csv(output_dir / "fig7_performance_summary.csv", summary)
+    write_csv(output_dir / "end_to_end_performance_per_scene.csv", per_scene)
+    write_csv(output_dir / "end_to_end_performance_summary.csv", summary)
     return {"per_scene": per_scene, "summary": summary}
 
 
-def generate_fig8_breakdown(
+def evaluate_stage_and_control_breakdown(
     evaluation: dict[str, Any],
     orin_bitgs_views: list[dict[str, Any]],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 8: S1-S5 stage breakdown (BitGS vs Orin+DF) and 4-module control overhead."""
+    """Five-stage service breakdown (BitGS vs. Orin + BitGS Dataflow) and per-unit control overhead."""
     orin_rows = index_views(orin_bitgs_views)
     stage_rows = index_views(read_csv(data_path("traces", "stage_views.csv")))
     logical_rows = index_views(read_csv(data_path("traces", "logical_traffic_views.csv")))
@@ -359,17 +363,17 @@ def generate_fig8_breakdown(
         row["bitgs_normalized_service_vs_orin_df"] = denom / float(orin_stage["amortized_service_sum_ms"])
         control_per_scene.append(row)
 
-    write_csv(output_dir / "fig8_stage_breakdown_per_scene.csv", stage_per_scene)
-    write_csv(output_dir / "fig8_control_overhead_per_scene.csv", control_per_scene)
+    write_csv(output_dir / "pipeline_stage_breakdown.csv", stage_per_scene)
+    write_csv(output_dir / "control_overhead_breakdown.csv", control_per_scene)
     return {"stage_per_scene": stage_per_scene, "control_per_scene": control_per_scene}
 
 
-def generate_fig9_efficiency(
+def evaluate_energy_and_area_efficiency(
     evaluation: dict[str, Any],
     physical: dict[str, Any],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 9: System energy (core + DRAMPower LPDDR5) and native area efficiency."""
+    """System energy (core + DRAMPower LPDDR5-6400) and native area efficiency across 6 scenes."""
     degs_phys = read_json(data_path("baselines", "degs", "degs64_published.json"))
     calibration = read_json(data_path("physical", "drampower", "calibration.json"))
     bitgs_total = physical["total"]
@@ -502,18 +506,18 @@ def generate_fig9_efficiency(
             }
         )
 
-    write_csv(output_dir / "fig9_efficiency_per_scene.csv", per_scene)
-    write_csv(output_dir / "fig9_efficiency_summary.csv", summary)
+    write_csv(output_dir / "energy_and_area_efficiency_per_scene.csv", per_scene)
+    write_csv(output_dir / "energy_and_area_efficiency_summary.csv", summary)
     return {"per_scene": per_scene, "summary": summary}
 
 
-def generate_table3_cross_platform(
-    fig7_per_scene: list[dict[str, Any]],
-    fig9_per_scene: list[dict[str, Any]],
+def evaluate_cross_platform_bicycle(
+    perf_per_scene: list[dict[str, Any]],
+    eff_per_scene: list[dict[str, Any]],
     physical: dict[str, Any],
     output_dir: Path,
 ) -> list[dict[str, Any]]:
-    """Table III: Native cross-platform system comparison on Bicycle (1237x822)."""
+    """Cross-platform native system comparison on Bicycle (1237x822)."""
     degs_phys = read_json(data_path("baselines", "degs", "degs64_published.json"))
     bitgs_quality = read_json(ARTIFACT_ROOT / "results" / "bitgs_simulator" / "quality.json")
     orin_power_rows = read_csv(data_path("baselines", "orin", "power.csv"))
@@ -525,12 +529,12 @@ def generate_table3_cross_platform(
             if all(str(r.get(k, "")).lower() == v.lower() for k, v in cond.items())
         )
 
-    orin_perf = one(fig7_per_scene, method="AGX Orin", scene="bicycle")
-    degs_perf = one(fig7_per_scene, method="DeGS-64", scene="bicycle")
-    bitgs_perf = one(fig7_per_scene, method="BitGS", scene="bicycle")
+    orin_perf = one(perf_per_scene, method="AGX Orin", scene="bicycle")
+    degs_perf = one(perf_per_scene, method="DeGS-64", scene="bicycle")
+    bitgs_perf = one(perf_per_scene, method="BitGS", scene="bicycle")
     orin_pwr_row = one(orin_power_rows, variant="AGX Orin", scene="bicycle")
-    degs_eng = one(fig9_per_scene, method="DeGS-64", scene="bicycle")
-    bitgs_eng = one(fig9_per_scene, method="BitGS", scene="bicycle")
+    degs_eng = one(eff_per_scene, method="DeGS-64", scene="bicycle")
+    bitgs_eng = one(eff_per_scene, method="BitGS", scene="bicycle")
 
     orin_fps = float(orin_perf["median_steady_state_fps"])
     degs_fps = float(degs_perf["median_steady_state_fps"])
@@ -543,11 +547,11 @@ def generate_table3_cross_platform(
     bitgs_psnr = float(bitgs_quality["per_scene"]["bicycle"]["mean_bitgs_gt_psnr_db"])
 
     tput_degs_over_gcc = (
-        DEGS_FIG9_THROUGHPUT_BASE - DEGS_FIG9_DEGS_THROUGHPUT_TOP
-    ) / (DEGS_FIG9_THROUGHPUT_BASE - DEGS_FIG9_GCC_THROUGHPUT_TOP)
+        DEGS_GCC_THROUGHPUT_BASE - DEGS_GCC_THROUGHPUT_DEGS
+    ) / (DEGS_GCC_THROUGHPUT_BASE - DEGS_GCC_THROUGHPUT_GCC)
     ee_degs_over_gcc = (
-        DEGS_FIG9_ENERGY_BASE - DEGS_FIG9_DEGS_ENERGY_TOP
-    ) / (DEGS_FIG9_ENERGY_BASE - DEGS_FIG9_GCC_ENERGY_TOP)
+        DEGS_GCC_ENERGY_BASE - DEGS_GCC_ENERGY_DEGS
+    ) / (DEGS_GCC_ENERGY_BASE - DEGS_GCC_ENERGY_GCC)
     gcc_fps = degs_fps / tput_degs_over_gcc
     gcc_power_w = degs_power_w * ee_degs_over_gcc / tput_degs_over_gcc
 
@@ -555,7 +559,7 @@ def generate_table3_cross_platform(
     gspim_area = 455.0 + 18.7172
     gspim_power_w = orin_power_w + 3.8363
 
-    # Measured native FP32 gsplat reference on RTX 5090 (Paper Table III).
+    # Measured native FP32 gsplat reference on RTX 5090.
     rtx5090_fps = 350.342
     rtx5090_power_w = 543.620
 
@@ -586,15 +590,15 @@ def generate_table3_cross_platform(
         }
         for name, proc, area, freq, pwr, fps, psnr, pf, af in platforms
     ]
-    write_csv(output_dir / "table3_cross_platform_bicycle.csv", rows)
+    write_csv(output_dir / "cross_platform_comparison_bicycle.csv", rows)
     return rows
 
 
-def generate_fig10_ablation(
+def evaluate_ablation_study(
     evaluation: dict[str, Any],
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Fig. 10: Iso-hardware ASIC ablation (Base, +DBL, +CBR, BitGS)."""
+    """Iso-hardware ASIC ablation across Base-ASIC, +DBL, +CBR, and BitGS."""
     variants = (
         ("asic_base", "Base-ASIC"),
         ("asic_dynamic_loading", "+DBL"),
@@ -664,6 +668,6 @@ def generate_fig10_ablation(
             }
         )
 
-    write_csv(output_dir / "fig10_ablation_per_scene.csv", per_scene)
-    write_csv(output_dir / "fig10_ablation_summary.csv", summary)
+    write_csv(output_dir / "ablation_study_per_scene.csv", per_scene)
+    write_csv(output_dir / "ablation_study_summary.csv", summary)
     return {"per_view": per_view, "per_scene": per_scene, "summary": summary}

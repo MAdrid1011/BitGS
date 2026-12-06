@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project the BitGS software dataflow onto the authoritative AGX Orin measurements."""
+"""Project the BitGS software dataflow onto measured AGX Orin latencies."""
 
 from __future__ import annotations
 

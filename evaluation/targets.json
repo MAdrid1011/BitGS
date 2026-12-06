@@ -5,8 +5,8 @@
   "scene_aggregation": "median_frame_interval_to_fps",
   "cross_scene_aggregation": "geometric_mean",
   "orin": {
-    "path": "results/orin_authoritative/per_scene.csv",
-    "manifest_path": "results/orin_authoritative/manifest.json",
+    "path": "data/baselines/orin/per_scene.csv",
+    "manifest_path": "data/baselines/orin/manifest.json",
     "scene_column": "scene",
     "views_column": "views",
     "fps_column": "fps_from_median_ms"
