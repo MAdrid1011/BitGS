@@ -16,7 +16,7 @@ from .workload import diagonal_schedule
 
 
 # ---------------------------------------------------------------------------
-# IEEE-754 binary32 helpers (pure Python standard library)
+# IEEE-754 binary32 exact utilities (pure Python standard library)
 # ---------------------------------------------------------------------------
 
 
@@ -91,7 +91,157 @@ def _truncate_significand_blocks(
 
 
 # ---------------------------------------------------------------------------
-# Stage 1: Morton Grouping, Parameter-Domain Transforms & Hierarchical Codec
+# 3DGS Camera, Covariance, Jacobian, and Degree-3 SH Math
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CameraModel:
+    """Pinhole camera with world-to-camera rotation R_c, translation t_c, and intrinsics."""
+
+    width: int = 128
+    height: int = 128
+    fx: float = 180.0
+    fy: float = 180.0
+    cx: float = 64.0
+    cy: float = 64.0
+    rot: tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]] = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    )
+    trans: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    @property
+    def depth_row_l1(self) -> float:
+        """L1 norm ||r||_1 of the third row of R_c used in Stage 3 depth interval [z +/- ||r||_1 R]."""
+        return sum(abs(v) for v in self.rot[2])
+
+    def world_to_camera(self, pos: tuple[float, float, float]) -> tuple[float, float, float]:
+        r = self.rot
+        t = self.trans
+        return (
+            r[0][0] * pos[0] + r[0][1] * pos[1] + r[0][2] * pos[2] + t[0],
+            r[1][0] * pos[0] + r[1][1] * pos[1] + r[1][2] * pos[2] + t[1],
+            r[2][0] * pos[0] + r[2][1] * pos[1] + r[2][2] * pos[2] + t[2],
+        )
+
+    def rotate_delta(self, delta: tuple[float, float, float]) -> tuple[float, float, float]:
+        """Compute R_c * delta_mu for incremental Stage 2 / Stage 3 PRU position updates."""
+        r = self.rot
+        return (
+            r[0][0] * delta[0] + r[0][1] * delta[1] + r[0][2] * delta[2],
+            r[1][0] * delta[0] + r[1][1] * delta[1] + r[1][2] * delta[2],
+            r[2][0] * delta[0] + r[2][1] * delta[1] + r[2][2] * delta[2],
+        )
+
+
+def mat3_mul(a: Sequence[Sequence[float]], b: Sequence[Sequence[float]]) -> tuple[tuple[float, ...], ...]:
+    return tuple(
+        tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3))
+        for i in range(3)
+    )
+
+
+def mat3_transpose(a: Sequence[Sequence[float]]) -> tuple[tuple[float, ...], ...]:
+    return tuple(tuple(a[j][i] for j in range(3)) for i in range(3))
+
+
+def mat3_sub(a: Sequence[Sequence[float]], b: Sequence[Sequence[float]]) -> tuple[tuple[float, ...], ...]:
+    return tuple(tuple(a[i][j] - b[i][j] for j in range(3)) for i in range(3))
+
+
+def quaternion_to_rotmat(q: tuple[float, float, float, float]) -> tuple[tuple[float, float, float], ...]:
+    w, x, y, z = _quat_normalize(q)
+    return (
+        (1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)),
+        (2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)),
+        (2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)),
+    )
+
+
+def covariance_3d(
+    scale: tuple[float, float, float],
+    quat: tuple[float, float, float, float],
+) -> tuple[tuple[float, float, float], ...]:
+    """Compute Sigma_3 = R * diag(s^2) * R^T."""
+    rot = quaternion_to_rotmat(quat)
+    rs = (
+        (rot[0][0] * scale[0], rot[0][1] * scale[1], rot[0][2] * scale[2]),
+        (rot[1][0] * scale[0], rot[1][1] * scale[1], rot[1][2] * scale[2]),
+        (rot[2][0] * scale[0], rot[2][1] * scale[1], rot[2][2] * scale[2]),
+    )
+    return mat3_mul(rs, mat3_transpose(rs))
+
+
+def projection_jacobian(
+    cam_pos: tuple[float, float, float],
+    camera: CameraModel,
+) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """Compute 2x3 perspective projection Jacobian J at camera-space center mu_c."""
+    x, y, z = cam_pos
+    inv_z = 1.0 / max(0.25, z)
+    inv_z2 = inv_z * inv_z
+    return (
+        (camera.fx * inv_z, 0.0, -camera.fx * x * inv_z2),
+        (0.0, camera.fy * inv_z, -camera.fy * y * inv_z2),
+    )
+
+
+def project_cov3_to_cov2(
+    jacobian: tuple[tuple[float, float, float], tuple[float, float, float]],
+    rot_c: tuple[tuple[float, float, float], ...],
+    cov3: Sequence[Sequence[float]],
+) -> tuple[float, float, float]:
+    """Compute symmetric 2x2 screen covariance (sxx, sxy, syy) = J * R_c * Sigma_3 * R_c^T * J^T."""
+    # T = J * R_c  (2x3)
+    t_mat = (
+        tuple(sum(jacobian[0][k] * rot_c[k][j] for k in range(3)) for j in range(3)),
+        tuple(sum(jacobian[1][k] * rot_c[k][j] for k in range(3)) for j in range(3)),
+    )
+    # T * Sigma_3 (2x3)
+    ts = (
+        tuple(sum(t_mat[0][k] * cov3[k][j] for k in range(3)) for j in range(3)),
+        tuple(sum(t_mat[1][k] * cov3[k][j] for k in range(3)) for j in range(3)),
+    )
+    sxx = sum(ts[0][k] * t_mat[0][k] for k in range(3))
+    sxy = sum(ts[0][k] * t_mat[1][k] for k in range(3))
+    syy = sum(ts[1][k] * t_mat[1][k] for k in range(3))
+    return (sxx, sxy, syy)
+
+
+def eval_sh_basis_deg3(direction: tuple[float, float, float]) -> tuple[float, ...]:
+    """Evaluate all 16 real spherical harmonics basis functions (degree 0..3) for a unit view direction."""
+    dx, dy, dz = direction
+    norm = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if norm > 1e-12:
+        x, y, z = dx / norm, dy / norm, dz / norm
+    else:
+        x, y, z = 0.0, 0.0, 1.0
+    xx, yy, zz = x * x, y * y, z * z
+    xy, yz, xz = x * y, y * z, x * z
+    return (
+        0.28209479177387814,
+        -0.4886025119029199 * y,
+        0.4886025119029199 * z,
+        -0.4886025119029199 * x,
+        1.0925484305920792 * xy,
+        -1.0925484305920792 * yz,
+        0.31539156525252005 * (2.0 * zz - xx - yy),
+        -1.0925484305920792 * xz,
+        0.5462742152960396 * (xx - yy),
+        -0.5900435899266435 * y * (3.0 * xx - yy),
+        2.890611442640554 * xy * z,
+        -0.4570457994644658 * y * (4.0 * zz - xx - yy),
+        0.3731763325901154 * z * (2.0 * zz - 3.0 * xx - 3.0 * yy),
+        -0.4570457994644658 * x * (4.0 * zz - xx - yy),
+        1.445305721320277 * z * (xx - yy),
+        -0.5900435899266435 * x * (xx - 3.0 * yy),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: Morton Grouping, Parameter-Domain Transforms & Planar Layered Store
 # ---------------------------------------------------------------------------
 
 
@@ -233,10 +383,10 @@ def logit_opacity_decode(logits: Sequence[float]) -> list[float]:
 
 @dataclass(frozen=True)
 class LayeredEncoding:
-    base: tuple[tuple[float, ...], ...]                  # [groups][components]
-    exponents: tuple[tuple[tuple[int, ...], ...], ...]   # [layers][groups][components]
-    corrections: tuple[tuple[tuple[tuple[int, ...], ...], ...], ...]  # [layers][groups][group_size][components]
-    residual_bounds: tuple[tuple[tuple[float, ...], ...], ...]        # [layers][groups][components]
+    base: tuple[tuple[float, ...], ...]
+    exponents: tuple[tuple[tuple[int, ...], ...], ...]
+    corrections: tuple[tuple[tuple[tuple[int, ...], ...], ...], ...]
+    residual_bounds: tuple[tuple[tuple[float, ...], ...], ...]
     valid_per_group: tuple[int, ...]
     original_count: int
     group_size: int
@@ -253,11 +403,39 @@ class LayeredEncoding:
     def component_count(self) -> int:
         return len(self.base[0])
 
+    def reconstruct_gaussian(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
+        """Expand a_i^(k) = a_bar_g + 2^{e_{g,0}} q_{i,0} + sum_{l=1..k} 2^{e_{g,l}} q_{i,l}."""
+        if refinement_layer < 0 or refinement_layer >= self.layer_count:
+            raise ValueError(f"refinement_layer must be in [0, {self.layer_count - 1}]")
+        g = gaussian_id // self.group_size
+        lane = gaussian_id % self.group_size
+        vals = list(self.base[g])
+        for l in range(refinement_layer + 1):
+            exp_lg = self.exponents[l][g]
+            corr = self.corrections[l][g][lane]
+            for c in range(self.component_count):
+                vals[c] += math.ldexp(float(corr[c]), exp_lg[c])
+        return tuple(vals)
+
+    def layer_delta(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
+        """Return incremental delta 2^{e_{g,l}} * q_{i,l} for refinement layer l in 1..4."""
+        g = gaussian_id // self.group_size
+        lane = gaussian_id % self.group_size
+        exp_lg = self.exponents[refinement_layer][g]
+        corr = self.corrections[refinement_layer][g][lane]
+        return tuple(math.ldexp(float(corr[c]), exp_lg[c]) for c in range(self.component_count))
+
+    def residual_bound_for(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
+        g = gaussian_id // self.group_size
+        if refinement_layer >= self.layer_count - 1:
+            return (0.0,) * self.component_count
+        return self.residual_bounds[refinement_layer][g]
+
     def reconstruct(
         self,
         layers: int | Sequence[int] | None = None,
     ) -> list[list[float]]:
-        """Reconstruct attributes using `layers` (uniform int or per-Gaussian layer count)."""
+        """Reconstruct attributes using `layers` (number of encoded layers 0..layer_count)."""
         if layers is None:
             per_gaussian = [self.layer_count] * self.original_count
         elif isinstance(layers, int):
@@ -285,9 +463,6 @@ class LayeredEncoding:
                         vals[c] += math.ldexp(float(corr_lgl[c]), exp_lg[c])
                 decoded.append(vals)
         return decoded
-
-    def group_residual_bound(self, group: int, layer_index: int, component: int) -> float:
-        return self.residual_bounds[layer_index][group][component]
 
 
 class LayeredGaussianCodec:
@@ -377,10 +552,7 @@ class LayeredGaussianCodec:
                 corr_g: list[list[int]] = [[0] * components for _ in range(self.group_size)]
                 for c in range(components):
                     radius = max(abs(residuals[g][lane][c]) for lane in range(valid_n))
-                    if radius > 0.0:
-                        exp = math.ceil(math.log2(radius / max_int))
-                    else:
-                        exp = 0
+                    exp = math.ceil(math.log2(radius / max_int)) if radius > 0.0 else 0
                     exp_g.append(exp)
                     step = math.ldexp(1.0, exp)
                     max_rem = 0.0
@@ -413,17 +585,94 @@ class LayeredGaussianCodec:
 
 @dataclass(frozen=True)
 class TransformedSceneGaussians:
+    """Planar DRAM layered representation keyed by (attribute_stream, layer, morton_group)."""
+
     morton_order: tuple[int, ...]
     position: LayeredEncoding
     log_scale: LayeredEncoding
     rotation_means: tuple[tuple[float, float, float, float], ...]
     rotation_tangent: LayeredEncoding
     logit_opacity: LayeredEncoding
-    sh_dc: LayeredEncoding
+    sh_coeffs: LayeredEncoding  # 3*B components (B=1 for DC-only or B=16 for degree-3 SH)
+    sh_basis_count: int = 1
+
+    @property
+    def sh_dc(self) -> LayeredEncoding:
+        return self.sh_coeffs
+
+    @property
+    def count(self) -> int:
+        return self.position.original_count
+
+    @property
+    def group_size(self) -> int:
+        return self.position.group_size
+
+    def decode_rotation(self, gaussian_id: int, layer: int) -> tuple[float, float, float, float]:
+        g = gaussian_id // self.group_size
+        tangent = self.rotation_tangent.reconstruct_gaussian(gaussian_id, layer)
+        return tangent_to_quaternion_group(self.rotation_means[g], [tangent])[0]
+
+    def decode_scale(self, gaussian_id: int, layer: int) -> tuple[float, float, float]:
+        ls = self.log_scale.reconstruct_gaussian(gaussian_id, layer)
+        return (math.exp(ls[0]), math.exp(ls[1]), math.exp(ls[2]))
+
+    def decode_opacity(self, gaussian_id: int, layer: int) -> float:
+        logit = self.logit_opacity.reconstruct_gaussian(gaussian_id, layer)[0]
+        return 1.0 / (1.0 + math.exp(-max(-40.0, min(40.0, logit))))
+
+    def decode_sh_rgb(
+        self,
+        gaussian_id: int,
+        layer: int,
+        sh_basis: Sequence[float],
+    ) -> tuple[float, float, float]:
+        coeffs = self.sh_coeffs.reconstruct_gaussian(gaussian_id, layer)
+        b_cnt = self.sh_basis_count
+        rgb = []
+        for ch in range(3):
+            acc = 0.5
+            offset = ch * b_cnt
+            for b in range(b_cnt):
+                acc += coeffs[offset + b] * sh_basis[b]
+            rgb.append(to_fp32(max(0.0, acc)))
+        return (rgb[0], rgb[1], rgb[2])
+
+
+class LayeredPlanarMemory:
+    """DRAM planar layout `(stream, layer, morton_group)` shared by PPU, QISU, DBLU, and CBRU."""
+
+    STREAM_POS = 0
+    STREAM_SCALE = 1
+    STREAM_ROT = 2
+    STREAM_OPACITY = 3
+    STREAM_SH_R = 4
+    STREAM_SH_G = 5
+    STREAM_SH_B = 6
+
+    def __init__(self, scene: TransformedSceneGaussians) -> None:
+        self.scene = scene
+        self.fetched_blocks: set[tuple[int, int, int]] = set()
+        self.initial_reads = 0
+        self.refinement_reads = 0
+
+    def read_initial_group(self, stream: int, group_id: int) -> None:
+        key = (stream, 0, group_id)
+        if key not in self.fetched_blocks:
+            self.fetched_blocks.add(key)
+            self.initial_reads += 1
+
+    def read_refinement_layer(self, stream: int, layer: int, group_id: int) -> None:
+        if layer <= 0:
+            return
+        key = (stream, layer, group_id)
+        if key not in self.fetched_blocks:
+            self.fetched_blocks.add(key)
+            self.refinement_reads += 1
 
 
 class GroupTransformUnit:
-    """Stage 1 Group Transform Unit (GTU): Morton grouping + domain-specific hierarchical encoding."""
+    """Stage 1 GTU: Morton 3D grouping + domain-specific hierarchical encoding into planar layout."""
 
     def __init__(
         self,
@@ -446,13 +695,16 @@ class GroupTransformUnit:
         scales: Sequence[tuple[float, float, float]],
         rotations: Sequence[tuple[float, float, float, float]],
         opacities: Sequence[float],
-        sh_dc: Sequence[tuple[float, float, float]],
+        sh_coeffs: Sequence[Sequence[float]],
     ) -> TransformedSceneGaussians:
         order = morton_order_indices(positions)
         ordered_pos = [positions[i] for i in order]
         ordered_scales = log_scale_encode([scales[i] for i in order])
         ordered_opacities = [[v] for v in logit_opacity_encode([opacities[i] for i in order])]
-        ordered_sh = [sh_dc[i] for i in order]
+        ordered_sh = [tuple(float(v) for v in sh_coeffs[i]) for i in order]
+        if len(ordered_sh[0]) % 3 != 0:
+            raise ValueError("sh_coeffs length must be a multiple of 3 (R, G, B channels)")
+        basis_count = len(ordered_sh[0]) // 3
 
         rot_means: list[tuple[float, float, float, float]] = []
         rot_tangents: list[tuple[float, float, float]] = []
@@ -470,12 +722,13 @@ class GroupTransformUnit:
             rotation_means=tuple(rot_means),
             rotation_tangent=self.codec.encode(rot_tangents),
             logit_opacity=self.codec.encode(ordered_opacities),
-            sh_dc=self.codec.encode(ordered_sh),
+            sh_coeffs=self.codec.encode(ordered_sh),
+            sh_basis_count=basis_count,
         )
 
 
 # ---------------------------------------------------------------------------
-# Stage 5: DPPA, CPC, and 2 KB Partial-Product Reuse Table
+# Stage 5: DPPA (with incremental CSA continuation), CPC, and 2 KB Reuse Table
 # ---------------------------------------------------------------------------
 
 
@@ -536,6 +789,11 @@ class PartialProductReuseTable:
         self.fills = 0
         self.fallbacks = 0
 
+    def invalidate(self, gaussian_id: int) -> None:
+        if gaussian_id in self._tables:
+            del self._tables[gaussian_id]
+            self._lru.remove(gaussian_id)
+
     def lookup_or_compute(
         self,
         gaussian_id: int,
@@ -568,8 +826,27 @@ class PartialProductReuseTable:
         return product
 
 
+@dataclass
+class DppaIncrementalState:
+    """Persistent 48-bit Carry-Save accumulator state enabling incremental continuation on refinement."""
+
+    accumulator: float
+    c_sign: int
+    scale_exp: int
+    csa_sum: int = 0
+    csa_carry: int = 0
+    sticky_bit: int = 0
+    computed_pairs: set[tuple[int, int]] | None = None
+    generated_blocks: int = 0
+    continuations: int = 0
+
+    def __post_init__(self) -> None:
+        if self.computed_pairs is None:
+            self.computed_pairs = set()
+
+
 class DiagonalPartialProductArray:
-    """Single DPPA: 6x3 4-bit multipliers, 48-bit Carry-Save + sticky bit, 11-entry bound LUT."""
+    """Single DPPA: 6x3 4-bit multipliers, 48-bit CSA + sticky bit, 11-entry LUT, incremental continuation."""
 
     def __init__(
         self,
@@ -589,6 +866,78 @@ class DiagonalPartialProductArray:
             (significand >> (self.digit_bits * (self.digits_per_operand - 1 - idx))) & mask
             for idx in range(self.digits_per_operand)
         )
+
+    def _csa_add(self, state: DppaIncrementalState, term: int, prod: int, shift: int) -> None:
+        s, c = state.csa_sum, state.csa_carry
+        state.csa_sum = s ^ c ^ term
+        state.csa_carry = ((s & c) | (s & term) | (c & term)) << 1
+        if prod != 0 and shift == 0:
+            state.sticky_bit = 1
+
+    def evaluate_prefix_incremental(
+        self,
+        state: DppaIncrementalState | None,
+        accumulator: float,
+        visibility: float,
+        color: float,
+        available_digits: int,
+        unread_error_bound: float = 0.0,
+        *,
+        gaussian_id: int | None = None,
+        channel: int = 0,
+        reuse_table: PartialProductReuseTable | None = None,
+    ) -> tuple[bool, float, DppaIncrementalState, tuple[float, float]]:
+        """Run diagonals over `available_digits`; pause preserving CSA if unresolved, else return exact FP32."""
+        w_sign, w_mant, w_exp = decompose_binary32(visibility)
+        c_sign, c_mant, c_exp = decompose_binary32(color)
+        if w_sign < 0:
+            raise ValueError("visibility cannot be negative")
+        w_digits = self._split_digits(w_mant)
+        c_digits = self._split_digits(c_mant)
+        scale_exp = w_exp + c_exp
+        acc64 = float(to_fp32(accumulator))
+
+        if state is None or state.scale_exp != scale_exp or state.c_sign != c_sign:
+            state = DppaIncrementalState(accumulator=acc64, c_sign=c_sign, scale_exp=scale_exp)
+        else:
+            state.continuations += 1
+
+        max_d = min(self.digits_per_operand, available_digits)
+        total_diagonals = 2 * self.digits_per_operand - 1
+        assert state.computed_pairs is not None
+
+        last_interval = (acc64, acc64)
+        for diag in range(2 * max_d - 1):
+            for w_idx in range(max_d):
+                c_idx = diag - w_idx
+                if 0 <= c_idx < max_d and (w_idx, c_idx) not in state.computed_pairs:
+                    shift = self.digit_bits * (2 * (self.digits_per_operand - 1) - w_idx - c_idx)
+                    if reuse_table is not None and gaussian_id is not None:
+                        prod = reuse_table.lookup_or_compute(
+                            gaussian_id, channel, c_idx, w_digits[w_idx], c_digits[c_idx]
+                        )
+                    else:
+                        prod = w_digits[w_idx] * c_digits[c_idx]
+                    self._csa_add(state, prod << shift, prod, shift)
+                    state.computed_pairs.add((w_idx, c_idx))
+                    state.generated_blocks += 1
+
+            partial_int = state.csa_sum + state.csa_carry
+            # Uncomputed low-order bound from remaining diagonals + any digits beyond max_d
+            lut_rem = 0 if (diag == total_diagonals - 1 and max_d == self.digits_per_operand) else self.bound_lut[diag]
+            known = math.ldexp(float(partial_int), scale_exp)
+            rem_bound = math.ldexp(float(lut_rem), scale_exp) + abs(unread_error_bound)
+            if c_sign > 0:
+                lo = acc64 + known - abs(unread_error_bound)
+                hi = acc64 + known + rem_bound
+            else:
+                lo = acc64 - (known + rem_bound)
+                hi = acc64 - known + abs(unread_error_bound)
+            last_interval = (lo, hi)
+            if same_fp32_rounding(lo, hi):
+                return True, to_fp32(lo), state, last_interval
+
+        return False, to_fp32(0.5 * (last_interval[0] + last_interval[1])), state, last_interval
 
     def evaluate_channel_fma(
         self,
@@ -611,11 +960,7 @@ class DiagonalPartialProductArray:
         c_digits = self._split_digits(c_mant)
         scale_exp = w_exp + c_exp
         acc64 = float(to_fp32(accumulator))
-
-        csa_sum = 0
-        csa_carry = 0
-        sticky_bit = 0
-        generated_blocks = 0
+        state = DppaIncrementalState(accumulator=acc64, c_sign=c_sign, scale_exp=scale_exp)
         total_diagonals = 2 * self.digits_per_operand - 1
         exact_int = w_mant * c_mant
 
@@ -630,19 +975,10 @@ class DiagonalPartialProductArray:
                         )
                     else:
                         prod = w_digits[w_idx] * c_digits[c_idx]
-                    term = prod << shift
-                    # 48-bit Carry-Save addition step
-                    new_sum = csa_sum ^ csa_carry ^ term
-                    new_carry = ((csa_sum & csa_carry) | (csa_sum & term) | (csa_carry & term)) << 1
-                    csa_sum, csa_carry = new_sum, new_carry
-                    if prod != 0 and shift == 0:
-                        sticky_bit = 1
-                    generated_blocks += 1
+                    self._csa_add(state, prod << shift, prod, shift)
+                    state.generated_blocks += 1
 
-            partial_int = csa_sum + csa_carry
-            # Use the exact remaining integer bound (bounded above by the 11-entry LUT)
-            rem_int = min(self.bound_lut[diag], exact_int - partial_int)
-            # Hardware checks against conservative 11-entry LUT first; tighten to 0 on final diagonal
+            partial_int = state.csa_sum + state.csa_carry
             lut_rem = 0 if diag == total_diagonals - 1 else self.bound_lut[diag]
             known = math.ldexp(float(partial_int), scale_exp)
             rem_bound = math.ldexp(float(lut_rem), scale_exp)
@@ -654,12 +990,17 @@ class DiagonalPartialProductArray:
                 upper = acc64 - known
             if same_fp32_rounding(lower, upper):
                 resolved = to_fp32(lower)
-                # Verify against exact binary32 result
-                exact_val = to_fp32(acc64 + (math.ldexp(float(exact_int), scale_exp) if c_sign > 0 else -math.ldexp(float(exact_int), scale_exp)))
+                exact_val = to_fp32(
+                    acc64
+                    + (
+                        math.ldexp(float(exact_int), scale_exp)
+                        if c_sign > 0
+                        else -math.ldexp(float(exact_int), scale_exp)
+                    )
+                )
                 if fp32_bits(resolved) != fp32_bits(exact_val):
                     raise AssertionError("DPPA early-stop rounding diverged from exact FP32")
-                _ = (rem_int, sticky_bit)
-                return resolved, generated_blocks, diag + 1
+                return resolved, state.generated_blocks, diag + 1
 
         raise AssertionError("DPPA did not close rounding interval after all diagonals")
 
@@ -676,7 +1017,7 @@ class _CpcContext:
     c_signs: tuple[int, ...]
     scale_exps: tuple[int, ...]
     partial_ints: list[int]
-    active_mask: int       # 3-bit RGB active channel mask
+    active_mask: int
     current_diag: int
     pair_cursor: int
     result: list[float]
@@ -754,7 +1095,6 @@ class CrossChannelProductCompactor:
 
         while any(not c.done for c in ctx_list):
             cycles += 1
-            # Build 3-channel, 2-channel, and 1-channel 32-bit ready bitmaps
             bitmap_3 = 0
             bitmap_2 = 0
             bitmap_1 = 0
@@ -769,7 +1109,6 @@ class CrossChannelProductCompactor:
                 elif pop == 1:
                     bitmap_1 |= 1 << c.ctx_id
 
-            # Rotating-pointer priority selection + prefix-sum compaction into 18 multiplier slots
             free_slots = self.multipliers
             selected: list[_CpcContext] = []
             last_selected_id = self.rotate_ptr
@@ -793,7 +1132,6 @@ class CrossChannelProductCompactor:
             total_slots_used += used_this_cycle
             total_slots_available += self.multipliers
 
-            # Execute at most 1 (w_i, c_{d-i}) pair per selected context per cycle
             for c in selected:
                 pairs = self._diag_pairs(c.current_diag)
                 w_idx, c_idx = pairs[c.pair_cursor]
@@ -811,7 +1149,6 @@ class CrossChannelProductCompactor:
                     c.blocks_used += 1
                 c.pair_cursor += 1
                 if c.pair_cursor == len(pairs):
-                    # Diagonal complete: perform rounding-interval check for each active channel
                     lut_rem = 0 if c.current_diag == total_diagonals - 1 else self.bound_lut[c.current_diag]
                     for ch in range(3):
                         if not (c.active_mask & (1 << ch)):
@@ -897,8 +1234,7 @@ def coordinated_loading_diagonal_fma(
     standalone = contribution_aware_diagonal_fma(
         accumulators, visibilities, colors, digit_bits, digits_per_operand
     )
-    diagonal_lengths, _ = diagonal_schedule(digits_per_operand)
-    _ = diagonal_lengths
+    diagonal_schedule(digits_per_operand)
 
     rounded_rows: list[tuple[float, ...]] = []
     layer_rows: list[tuple[int, ...]] = []

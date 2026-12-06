@@ -25745,7 +25745,9 @@
     },
     "hardware": {
       "cbru": {
+        "carry_save_window_bits": 48,
         "color_channels": 3,
+        "color_register_entries": 32,
         "contexts": 32,
         "diagonal_rounding_check_cycles": 1,
         "digit_bits": 4,
@@ -25759,9 +25761,12 @@
         "partial_product_reuse_slots": 7,
         "partial_product_reuse_table_bytes": 2048,
         "pixel_state_banks": 32,
+        "pixel_state_buffers": 2,
+        "pixels_per_buffer": 256,
         "pixels_per_gcu_lane": 4,
         "reconfigurable_dppa_instances": 18,
         "reference_blending_lanes": 64,
+        "remaining_diagonal_entries": 11,
         "rounding_check_contexts_per_instance_per_cycle": 2,
         "significand_bits": 24
       },
@@ -25771,7 +25776,8 @@
         "cam_lookup_cycles": 3,
         "request_merge_cycles": 1,
         "request_merge_entries": 32,
-        "rf_cam_entries": 32
+        "rf_cam_entries": 32,
+        "rf_cam_feature_bits": 16
       },
       "dram": {
         "burst_bytes": 64,
@@ -25785,14 +25791,19 @@
         "group_size": 16,
         "lanes": 16,
         "position_refinement_batch_cycles": 8,
+        "projection_state_banks": 16,
+        "ready_queue_entries": 32,
         "refinement_layers": 4,
         "shape_refinement_batch_cycles": 11
       },
       "qisu": {
         "baseline_radix_passes": 6,
+        "heap_banks": 2,
         "heap_compare_width": 3,
+        "heap_entries": 256,
         "keys_per_cycle": 16,
-        "ordered_fifo_entries": 32
+        "ordered_fifo_entries": 32,
+        "root_register_entries": 3
       }
     },
     "simulator": {

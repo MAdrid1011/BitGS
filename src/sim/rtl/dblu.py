@@ -11,7 +11,9 @@ from ..dynamic import (
     RoundingFeatureCam,
     dynamic_blending_load,
 )
+from ..functional import CameraModel, LayeredPlanarMemory
 from ..workload import WorkloadBatch
+from .ppu import CompactProjectionRecord, ProgressiveProjectionUnit
 from .records import ModuleResult
 from .spec import DbluSpec, DramSpec
 
@@ -23,7 +25,10 @@ class DynamicBitLevelLoadingUnit:
         self.spec = spec
         self.dram = dram
         self.clock_hz = clock_hz
-        self.rf_cam = RoundingFeatureCam(entries=spec.rf_cam_entries)
+        self.rf_cam = RoundingFeatureCam(
+            entries=spec.rf_cam_entries,
+            feature_bits=spec.rf_cam_feature_bits,
+        )
         self.rrm = RefinementRequestMerger(entries=spec.request_merge_entries)
         self.rbg = RefinementBurstGenerator(
             entries=spec.burst_assembly_entries,
@@ -31,6 +36,25 @@ class DynamicBitLevelLoadingUnit:
             refinement_block_bytes=8,
         )
         self.rlb = RefinementLayerBuffer(capacity_bytes=2048, burst_bytes=dram.burst_bytes)
+        self.rf_cam_hits = 0
+        self.rf_cam_misses = 0
+        self.cancelled_layers = 0
+
+    def reset_runtime_state(self) -> None:
+        self.rf_cam = RoundingFeatureCam(
+            entries=self.spec.rf_cam_entries,
+            feature_bits=self.spec.rf_cam_feature_bits,
+        )
+        self.rrm = RefinementRequestMerger(entries=self.spec.request_merge_entries)
+        self.rbg = RefinementBurstGenerator(
+            entries=self.spec.burst_assembly_entries,
+            burst_bytes=self.dram.burst_bytes,
+            refinement_block_bytes=8,
+        )
+        self.rlb = RefinementLayerBuffer(capacity_bytes=2048, burst_bytes=self.dram.burst_bytes)
+        self.rf_cam_hits = 0
+        self.rf_cam_misses = 0
+        self.cancelled_layers = 0
 
     def evaluate(
         self,
@@ -61,6 +85,65 @@ class DynamicBitLevelLoadingUnit:
             },
         )
 
+    def predict_and_load_refinement(
+        self,
+        *,
+        record: CompactProjectionRecord,
+        stream: int,
+        current_layer: int,
+        rounding_feature: int,
+        pixel_index: int,
+        max_layers: int,
+        planar_mem: LayeredPlanarMemory,
+        ppu: ProgressiveProjectionUnit,
+        camera: CameraModel,
+    ) -> int:
+        """Closed-loop Stage 4 request: RF-CAM predict -> RRM merge -> RBG burst -> RLB dispatch (PRU/GCU)."""
+        pred = self.rf_cam.query(stream, current_layer, rounding_feature)
+        if pred is None:
+            self.rf_cam_misses += 1
+            delta = 1
+        else:
+            self.rf_cam_hits += 1
+            delta = pred
+        target_layer = min(max_layers, current_layer + delta)
+        self.rrm.submit(
+            gaussian_id=record.gaussian_id,
+            stream=stream,
+            current_layer=current_layer,
+            target_layer=target_layer,
+            pixel_index=pixel_index,
+        )
+        # Assemble and serve requested refinement layers via RBG -> Planar DRAM -> RLB
+        for layer in range(current_layer + 1, target_layer + 1):
+            planar_mem.read_refinement_layer(stream, layer, record.group_id)
+            self.rbg.add_block(stream, layer, record.group_id)
+            dest = self.rlb.receive_burst(stream, 1)
+            if dest == "PRU":
+                if stream == LayeredPlanarMemory.STREAM_POS:
+                    ppu.refine_compact_record(record, "position", planar_mem, camera)
+                elif stream in (LayeredPlanarMemory.STREAM_SCALE, LayeredPlanarMemory.STREAM_ROT):
+                    ppu.refine_compact_record(record, "shape", planar_mem, camera)
+        return target_layer
+
+    def record_convergence_feedback(
+        self,
+        stream: int,
+        query_layer: int,
+        rounding_feature: int,
+        used_delta: int,
+        remaining_unread_layers: int,
+    ) -> None:
+        """Write actual consumed delta_k back to RF-CAM and tally backward-cancelled unread layers."""
+        if used_delta > 0:
+            self.rf_cam.update(stream, query_layer, rounding_feature, used_delta)
+        if remaining_unread_layers > 0:
+            self.cancelled_layers += remaining_unread_layers
+
+    def flush_window(self) -> None:
+        self.rrm.drain_window()
+        self.rbg.flush_all()
+
     def execute_refinement_stream(
         self,
         lower_by_layer: Sequence[Sequence[Sequence[float]]],
@@ -72,7 +155,10 @@ class DynamicBitLevelLoadingUnit:
         group_size: int = 16,
     ) -> DynamicLoadingResult:
         """Execute stateful Stage 4 RF-CAM + RRM + RBG + RLB replay using hardware-sized structures."""
-        self.rf_cam = RoundingFeatureCam(entries=self.spec.rf_cam_entries)
+        self.rf_cam = RoundingFeatureCam(
+            entries=self.spec.rf_cam_entries,
+            feature_bits=self.spec.rf_cam_feature_bits,
+        )
         return dynamic_blending_load(
             lower_by_layer=lower_by_layer,
             upper_by_layer=upper_by_layer,

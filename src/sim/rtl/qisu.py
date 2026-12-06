@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
+from ..functional import CameraModel, LayeredPlanarMemory
 from ..workload import WorkloadBatch
+from .ppu import CompactProjectionRecord, ProgressiveProjectionUnit
 from .records import ModuleResult
 from .spec import QisuSpec
 
@@ -90,7 +92,6 @@ class IntervalDecisionUnit:
             return True
         if root.upper < min_child.lower:
             return True
-        # Identical collapsed depths fall back to original Gaussian ID tie-break
         if root.width == 0.0 and min_child.width == 0.0:
             return (root.lower, root.gaussian_id) < (min_child.lower, min_child.gaussian_id)
         return False
@@ -102,7 +103,6 @@ class IntervalDecisionUnit:
         child_idx: int,
         child: HeapIntervalRecord,
     ) -> int:
-        # Refine whichever node has the larger remaining depth interval width
         if root.width >= child.width and root.width > 0.0:
             return root_idx
         return child_idx
@@ -163,7 +163,7 @@ class QuantizedIntervalSortingUnit:
         max_layers: int = 4,
     ) -> dict[str, object]:
         """Execute Stage 3 monotonic depth-interval min-heap sort with on-demand PRU refinement."""
-        heap = TileHeapBuffer(on_chip_entries=255)
+        heap = TileHeapBuffer(on_chip_entries=self.spec.heap_entries - 1)
         roots = RootRegisterFile()
         decision = IntervalDecisionUnit()
         fifo = OrderedGaussianFIFO(entries=self.spec.ordered_fifo_entries)
@@ -192,7 +192,6 @@ class QuantizedIntervalSortingUnit:
                 else:
                     break
 
-        # Linear-time bottom-up heapify
         for idx in range(len(heap) // 2 - 1, -1, -1):
             _sift_down(idx)
 
@@ -212,7 +211,6 @@ class QuantizedIntervalSortingUnit:
                 target_idx = decision.select_refinement_target(0, roots.root, child_idx, min_child)
                 target = heap.read(target_idx)
                 if target.layer >= max_layers:
-                    # Force interval collapse at full precision
                     mid = 0.5 * (target.lower + target.upper)
                     updated = HeapIntervalRecord(target.gaussian_id, mid, mid, target.layer)
                 else:
@@ -220,7 +218,6 @@ class QuantizedIntervalSortingUnit:
                     new_lo, new_hi = refine_fn(target.gaussian_id, next_layer)
                     updated = decision.intersect(target, new_lo, new_hi, next_layer)
                     refinement_requests += 1
-                # Monotonic refinement never decreases lower bound -> strictly downward sift-down
                 heap.write(target_idx, updated)
                 _sift_down(target_idx)
 
@@ -234,3 +231,35 @@ class QuantizedIntervalSortingUnit:
             "sift_down_steps": sift_steps,
             "fifo_flushes": fifo.flushes,
         }
+
+    def sort_projection_records(
+        self,
+        records: Sequence[CompactProjectionRecord],
+        ppu: ProgressiveProjectionUnit,
+        planar_mem: LayeredPlanarMemory,
+        camera: CameraModel,
+    ) -> dict[str, object]:
+        """Sort Stage 2 compact projection records using [z +/- ||r||_1 R] and live PPU.PRU callbacks."""
+        by_id = {rec.gaussian_id: rec for rec in records}
+        init_intervals = [
+            HeapIntervalRecord(
+                gaussian_id=rec.gaussian_id,
+                lower=rec.depth - rec.depth_error,
+                upper=rec.depth + rec.depth_error,
+                layer=rec.layer_pos,
+            )
+            for rec in records
+        ]
+
+        def _pru_depth_callback(gid: int, _next_layer: int) -> tuple[float, float]:
+            rec = by_id[gid]
+            ppu.refine_compact_record(rec, "position", planar_mem, camera)
+            return rec.depth - rec.depth_error, rec.depth + rec.depth_error
+
+        result = self.sort_tile_gaussians(
+            init_intervals,
+            refine_fn=_pru_depth_callback,
+            max_layers=ppu.spec.refinement_layers,
+        )
+        result["ordered_records"] = [by_id[gid] for gid in result["sorted_ids"]]
+        return result
