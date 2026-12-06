@@ -1,14 +1,15 @@
 # BitGS Evaluation Summary
 
-Generated in 64.0 s across 6 scenes (138 official test views).
+Generated in 64.9 s across 6 scenes (138 official test views).
 
-## Functional Five-Stage Mechanism Verification
+## Unified Closed-Loop Five-Stage Architecture Verification
 
-- **Stage 1 (GTU)**: Morton 3D grouping + domain transforms (linear, log-scale, logit, quaternion tangent space) + 8-bit initial (10.5 bit) & 4×4-bit refinement (+4.5 bit/layer); max position error `1.90e-06`.
-- **Stage 2 (PPU)**: CoPU (28 cyc) / PRU (8, 11, 14 cyc) elastic scheduler (`2` CoPU assists), bank-conflict-free batch packing, and visibility compaction (`0` tile-bound mismatches).
-- **Stage 3 (QISU)**: 256-entry dual-bank Tile Heap Buffer + DRAM spill (`82` spill writes, `333` on-demand refinements, exact front-to-back order match).
-- **Stage 4 (DBLU)**: 32-entry 128 B thermometer-coded RF-CAM (`60` hits), 32-entry RRM, 32-entry RBG, and 2 KB RLB (`256` layer reads served in `76` merged requests).
-- **Stage 5 (CBRU)**: 6-lane SIMD-4 GCU + 46 resident DPPAs (+18 reconfigurable = `64` total) + CPC (`80.9%` multiplier utilization) + 2 KB Partial-Product Reuse Table (`16842` hits, `3` auto-fallbacks, `0` FP32 bit mismatches).
+- **Closed-Loop `BitGSTop.execute_frame`**: Single end-to-end 16×16 tile run (`27` tile Gaussians, 16-basis degree-3 SH) with **`0` RGB FP32 bit mismatches** and **`0` transmittance bit mismatches** vs. monolithic FP32 reference.
+- **Stage 1 (GTU)**: Morton 3D grouping + domain transforms (linear, log-scale, logit, quaternion tangent space) into planar DRAM layout (`10.5` bit initial, `+4.5` bit/layer; `35` initial / `116` refinement group-plane reads).
+- **Stage 2 (PPU)**: CoPU (28 cyc) / PRU (8, 11, 14 cyc) incremental $\mu_c$ & $\Sigma_2$ projection + elastic scheduler (`1` CoPU assists, `0` tile-bound mismatches, `4` QISU & `179` DBLU PRU feedback updates).
+- **Stage 3 (QISU)**: Monotonic depth-interval min-heap ($[z \pm \|\mathbf r\|_1 R]$) with live PRU callbacks (`4` refinements, exact order match) plus 256-entry dual-bank Tile Heap Buffer DRAM-spill check (`82` spill writes).
+- **Stage 4 (DBLU)**: 32-entry 128 B thermometer-coded RF-CAM (`101` hits), 32-entry RRM, 32-entry RBG (`16` bursts), and 2 KB RLB (`279` geometry→PRU / `100` appearance→GCU dispatches, `9515` backward-cancelled layers).
+- **Stage 5 (CBRU)**: Ping-pong `TilePixelStateBuffer` + 6-lane SIMD-4 GCU + 46 resident DPPAs (+18 reconfigurable = `64` total, `270` CSA incremental continuations) + CPC (`94.7%` utilization) + 2 KB Partial-Product Reuse Table (`320366` hits).
 
 ## Workload Specification and Rendering Quality
 
