@@ -10,7 +10,6 @@ from .config import (
     ConfigurationError,
     load_json,
     require_keys,
-    require_positive_number,
     resolve_artifact_path,
 )
 
@@ -56,7 +55,6 @@ class BaselineTableSpec:
 @dataclass(frozen=True)
 class EvaluationTargetSpec:
     target_variant: str
-    target_speedup_over_degs: float
     scene_aggregation: str
     cross_scene_aggregation: str
     orin: BaselineTableSpec
@@ -71,7 +69,6 @@ class EvaluationTargetSpec:
             (
                 "schema_version",
                 "target_variant",
-                "target_speedup_over_degs",
                 "scene_aggregation",
                 "cross_scene_aggregation",
                 "orin",
@@ -85,9 +82,6 @@ class EvaluationTargetSpec:
             raise ConfigurationError("unsupported target cross-scene aggregation")
         return cls(
             target_variant=str(value["target_variant"]),
-            target_speedup_over_degs=require_positive_number(
-                value["target_speedup_over_degs"], "target_speedup_over_degs"
-            ),
             scene_aggregation=str(value["scene_aggregation"]),
             cross_scene_aggregation=str(value["cross_scene_aggregation"]),
             orin=BaselineTableSpec.from_mapping(value["orin"], "targets.orin"),

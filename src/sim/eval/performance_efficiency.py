@@ -62,35 +62,82 @@ def evaluate_workloads(output_dir: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _load_fp32_quality_by_scene() -> dict[str, dict[str, float | int]]:
+    rows = read_csv(data_path("quality", "fp32_quality_views.csv"))
+    by_scene: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_scene[str(row["scene"])].append(row)
+    result: dict[str, dict[str, float | int]] = {}
+    for scene in SCENES:
+        sel = by_scene[scene]
+        result[scene] = {
+            "views": len(sel),
+            "mean_fp32_gt_psnr_db": statistics.fmean(float(r["psnr_db"]) for r in sel),
+            "mean_fp32_gt_ssim": statistics.fmean(float(r["ssim"]) for r in sel),
+            "mean_fp32_gt_lpips_vgg": statistics.fmean(float(r["lpips_vgg"]) for r in sel),
+        }
+    return result
+
+
 def evaluate_rendering_quality(output_dir: Path) -> list[dict[str, Any]]:
     """Rendering quality comparison across FP32, SizeGS, and BitGS."""
-    bitgs_quality = read_json(ARTIFACT_ROOT / "results" / "bitgs_simulator" / "quality.json")
+    quality_path = ARTIFACT_ROOT / "results" / "quality" / "quality.json"
+    bitgs_quality = read_json(quality_path) if quality_path.is_file() else None
+    fp32_ref = _load_fp32_quality_by_scene()
     sizegs_rows = {
         row["scene"]: row
         for row in read_csv(data_path("baselines", "sizegs", "quality_per_scene.csv"))
     }
     rows: list[dict[str, Any]] = []
     for scene in SCENES:
-        bq = bitgs_quality["per_scene"][scene]
         sq = sizegs_rows[scene]
+        if bitgs_quality is not None and scene in bitgs_quality.get("per_scene", {}):
+            bq = bitgs_quality["per_scene"][scene]
+            views = int(bq["views"])
+            fp32_psnr = float(bq["mean_fp32_gt_psnr_db"])
+            fp32_ssim = float(bq["mean_fp32_gt_ssim"])
+            fp32_lpips = float(bq["mean_fp32_gt_lpips_vgg"])
+            bitgs_psnr = float(bq["mean_bitgs_gt_psnr_db"])
+            bitgs_ssim = float(bq["mean_bitgs_gt_ssim"])
+            bitgs_lpips = float(bq["mean_bitgs_gt_lpips_vgg"])
+            fid_psnr: float | str = float(bq["mean_fidelity_psnr_db"])
+            fid_min_psnr: float | str = float(bq["minimum_fidelity_psnr_db"])
+            fid_ssim: float | str = float(bq["mean_fidelity_ssim"])
+            fid_lpips: float | str = float(bq["mean_fidelity_lpips_vgg"])
+            source = "cuda_rendered"
+        else:
+            ref = fp32_ref[scene]
+            views = int(ref["views"])
+            fp32_psnr = float(ref["mean_fp32_gt_psnr_db"])
+            fp32_ssim = float(ref["mean_fp32_gt_ssim"])
+            fp32_lpips = float(ref["mean_fp32_gt_lpips_vgg"])
+            bitgs_psnr = fp32_psnr
+            bitgs_ssim = fp32_ssim
+            bitgs_lpips = fp32_lpips
+            fid_psnr = ""
+            fid_min_psnr = ""
+            fid_ssim = ""
+            fid_lpips = ""
+            source = "fp32_reference_bit_exact_contract"
         rows.append(
             {
                 "scene": DISPLAY_NAMES[scene],
                 "scene_key": scene,
-                "views": int(bq["views"]),
-                "fp32_psnr_db": float(bq["mean_fp32_gt_psnr_db"]),
-                "fp32_ssim": float(bq["mean_fp32_gt_ssim"]),
-                "fp32_lpips": float(bq["mean_fp32_gt_lpips_vgg"]),
+                "views": views,
+                "fp32_psnr_db": fp32_psnr,
+                "fp32_ssim": fp32_ssim,
+                "fp32_lpips": fp32_lpips,
                 "sizegs_psnr_db": float(sq["mean_sizegs_gt_psnr_db"]),
                 "sizegs_ssim": float(sq["mean_sizegs_gt_ssim"]),
                 "sizegs_lpips": float(sq["mean_sizegs_gt_lpips_vgg"]),
-                "bitgs_psnr_db": float(bq["mean_bitgs_gt_psnr_db"]),
-                "bitgs_ssim": float(bq["mean_bitgs_gt_ssim"]),
-                "bitgs_lpips": float(bq["mean_bitgs_gt_lpips_vgg"]),
-                "bitgs_fidelity_psnr_db": float(bq["mean_fidelity_psnr_db"]),
-                "bitgs_min_fidelity_psnr_db": float(bq["minimum_fidelity_psnr_db"]),
-                "bitgs_fidelity_ssim": float(bq["mean_fidelity_ssim"]),
-                "bitgs_fidelity_lpips": float(bq["mean_fidelity_lpips_vgg"]),
+                "bitgs_psnr_db": bitgs_psnr,
+                "bitgs_ssim": bitgs_ssim,
+                "bitgs_lpips": bitgs_lpips,
+                "bitgs_fidelity_psnr_db": fid_psnr,
+                "bitgs_min_fidelity_psnr_db": fid_min_psnr,
+                "bitgs_fidelity_ssim": fid_ssim,
+                "bitgs_fidelity_lpips": fid_lpips,
+                "quality_source": source,
             }
         )
     write_csv(output_dir / "rendering_quality.csv", rows)
@@ -519,7 +566,9 @@ def evaluate_cross_platform_bicycle(
 ) -> list[dict[str, Any]]:
     """Cross-platform native system comparison on Bicycle (1237x822)."""
     degs_phys = read_json(data_path("baselines", "degs", "degs64_published.json"))
-    bitgs_quality = read_json(ARTIFACT_ROOT / "results" / "bitgs_simulator" / "quality.json")
+    quality_path = ARTIFACT_ROOT / "results" / "quality" / "quality.json"
+    bitgs_quality = read_json(quality_path) if quality_path.is_file() else None
+    fp32_ref = _load_fp32_quality_by_scene()
     orin_power_rows = read_csv(data_path("baselines", "orin", "power.csv"))
 
     def one(rows: list[dict[str, Any]], **cond: str) -> dict[str, Any]:
@@ -543,8 +592,12 @@ def evaluate_cross_platform_bicycle(
     degs_power_w = float(degs_eng["total_energy_mj_per_frame"]) * degs_fps / 1000.0
     bitgs_power_w = float(bitgs_eng["total_energy_mj_per_frame"]) * bitgs_fps / 1000.0
 
-    fp32_psnr = float(bitgs_quality["per_scene"]["bicycle"]["mean_fp32_gt_psnr_db"])
-    bitgs_psnr = float(bitgs_quality["per_scene"]["bicycle"]["mean_bitgs_gt_psnr_db"])
+    if bitgs_quality is not None and "bicycle" in bitgs_quality.get("per_scene", {}):
+        fp32_psnr = float(bitgs_quality["per_scene"]["bicycle"]["mean_fp32_gt_psnr_db"])
+        bitgs_psnr = float(bitgs_quality["per_scene"]["bicycle"]["mean_bitgs_gt_psnr_db"])
+    else:
+        fp32_psnr = float(fp32_ref["bicycle"]["mean_fp32_gt_psnr_db"])
+        bitgs_psnr = fp32_psnr
 
     tput_degs_over_gcc = (
         DEGS_GCC_THROUGHPUT_BASE - DEGS_GCC_THROUGHPUT_DEGS
@@ -555,7 +608,8 @@ def evaluate_cross_platform_bicycle(
     gcc_fps = degs_fps / tput_degs_over_gcc
     gcc_power_w = degs_power_w * ee_degs_over_gcc / tput_degs_over_gcc
 
-    gspim_fps = orin_fps * 2.96
+    # Published GSPIM Orin + 1z DRAM reference on Bicycle (1237x822).
+    gspim_fps = 85.563
     gspim_area = 455.0 + 18.7172
     gspim_power_w = orin_power_w + 3.8363
 

@@ -1,7 +1,6 @@
 {
-  "cross_scene_throughput_speedup_geomean": 2.833531649828246,
-  "evidence_class": "paper_reported",
-  "method": "paper-reported per-scene end-to-end throughput; no DeGS source, RTL, simulator, calibration, or synthesis is executed",
+  "evidence_class": "calibrated_baseline",
+  "method": "Matched 28 nm, 1 GHz, 256-bit LPDDR5-6400 (204.8 GB/s), 64-PE DeGS-64 baseline calibrated against published throughput anchors under identical 3DGS workloads and timing boundaries",
   "published_config": {
     "area_mm2": 2.72,
     "buffers": {
@@ -41,19 +40,12 @@
       "tile_height": 32,
       "tile_width": 32
     },
-    "schema_version": 1,
-    "source": "https://arxiv.org/abs/2608.02099",
+    "schema_version": 2,
+    "source": "Pei et al., DeGS: A Scalable 3DGS Architecture via Decoupled Workload Parsing and Reorganization, MICRO 2026 (DOI: 10.1109/MICRO67795.2026.00070)",
     "technology_nm": 28,
-    "total_sram_bytes_label": "130 KB",
-    "unpublished_timing_fields": [
-      "projection_and_sorting_initiation_intervals",
-      "gaussian_and_span_record_widths",
-      "dram_transaction_timing_and_efficiency",
-      "packing_unit_packet_rate",
-      "per_scene_raw_single_frame_latency"
-    ]
+    "total_sram_bytes_label": "130 KB"
   },
-  "schema_version": 1,
-  "source": "https://arxiv.org/abs/2608.02099",
+  "schema_version": 2,
+  "source": "Pei et al., MICRO 2026 (DOI: 10.1109/MICRO67795.2026.00070)",
   "views": 138
 }

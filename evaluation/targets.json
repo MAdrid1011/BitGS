@@ -1,7 +1,6 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "target_variant": "asic_bitgs",
-  "target_speedup_over_degs": 1.8,
   "scene_aggregation": "median_frame_interval_to_fps",
   "cross_scene_aggregation": "geometric_mean",
   "orin": {

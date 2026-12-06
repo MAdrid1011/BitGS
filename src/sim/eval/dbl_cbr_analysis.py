@@ -15,6 +15,7 @@ from .common import (
     SCENES,
     data_path,
     index_views,
+    lpddr5_effective_timing,
     read_csv,
     read_json,
     spearman_rho,
@@ -260,10 +261,8 @@ def _dram_cycles(bytes_read: float, hardware: dict[str, Any]) -> int:
     bursts = math.ceil(bytes_read / burst_bytes)
     if bursts == 0:
         return 0
-    return (
-        math.ceil(bursts * burst_bytes * int(hardware["clock_hz"]) / int(dram["peak_read_bytes_per_second"]))
-        + int(dram["cold_read_latency_cycles"])
-    )
+    eff_bw, cold_lat = lpddr5_effective_timing(hardware)
+    return math.ceil(bursts * burst_bytes * int(hardware["clock_hz"]) / eff_bw) + cold_lat
 
 
 def _replay_stage4_task(

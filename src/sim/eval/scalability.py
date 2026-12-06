@@ -17,6 +17,7 @@ from .common import (
     data_path,
     geomean,
     index_views,
+    lpddr5_effective_timing,
     read_csv,
     read_json,
     stable_seed,
@@ -291,11 +292,13 @@ def evaluate_sensitivity_studies(
     rbg_area_32 = comp_area("RBG")
     fifo_area_32 = comp_area("Ordered Gaussian FIFO")
 
+    eff_bw, cold_lat = lpddr5_effective_timing(hardware)
+
     def dblu_cyc(logical_bytes: float) -> int:
         bb = int(hardware["dram"]["burst_bytes"])
         bursts = math.ceil(logical_bytes / bb)
-        bw = math.ceil(bursts * bb * int(hardware["clock_hz"]) / float(hardware["dram"]["peak_read_bytes_per_second"]))
-        return bw + int(hardware["dram"]["cold_read_latency_cycles"])
+        bw = math.ceil(bursts * bb * int(hardware["clock_hz"]) / eff_bw)
+        return bw + (cold_lat if bursts > 0 else 0)
 
     def tput_cyc(brow: dict[str, Any], repl: dict[str, int]) -> int:
         c = {m: int(brow[f"{m}_cycles"]) for m in ("ppu", "qisu", "dblu", "cbru")}
@@ -501,12 +504,13 @@ def evaluate_4dgs_scalability(
             * int(ppu["combined_refinement_batch_cycles"]),
         )
         qisu_c = math.ceil((intersections * 2.0) / int(qisu["keys_per_cycle"]))
+        eff_bw_4d, cold_lat_4d = lpddr5_effective_timing(hardware)
         gtu_in_bytes = gaussians * GTU_SCALAR_STREAMS * coord_bits / 8.0
         dblu_bytes = hits * bytes_per_hit + gtu_in_bytes
         bursts = math.ceil(dblu_bytes / int(dram["burst_bytes"]))
         dblu_c = (
-            math.ceil(bursts * int(dram["burst_bytes"]) * clock_hz / int(dram["peak_read_bytes_per_second"]))
-            + int(dram["cold_read_latency_cycles"])
+            math.ceil(bursts * int(dram["burst_bytes"]) * clock_hz / eff_bw_4d)
+            + (cold_lat_4d if bursts > 0 else 0)
         )
         cbru_c = max(
             math.ceil((hits * blk_per_hit) / prod_cap),
@@ -517,8 +521,10 @@ def evaluate_4dgs_scalability(
         bitgs_fps = clock_hz / interval
         orin_ms = float(src["orin_ms"])
         orin_fps = 1000.0 / orin_ms
-        qi_sp = float(src["qi_speedup_vs_orin"])
-        gspim_sp = float(src["gspim_speedup_vs_orin"])
+        qi_fps = float(src["qi_fps"])
+        gspim_fps = float(src["gspim_fps"])
+        qi_sp = qi_fps / orin_fps
+        gspim_sp = gspim_fps / orin_fps
         rows.append(
             {
                 "scene": src["scene"],
@@ -526,12 +532,14 @@ def evaluate_4dgs_scalability(
                 "gaussians": gaussians,
                 "visible_gaussians": visible,
                 "orin_fps": orin_fps,
+                "qi_fps": qi_fps,
+                "gspim_fps": gspim_fps,
                 "qi_speedup_vs_orin": qi_sp,
                 "gspim_speedup_vs_orin": gspim_sp,
                 "bitgs_fps": bitgs_fps,
                 "bitgs_speedup_vs_orin": bitgs_fps / orin_fps,
-                "bitgs_speedup_vs_qi": (bitgs_fps / orin_fps) / qi_sp,
-                "bitgs_speedup_vs_gspim": (bitgs_fps / orin_fps) / gspim_sp,
+                "bitgs_speedup_vs_qi": bitgs_fps / qi_fps,
+                "bitgs_speedup_vs_gspim": bitgs_fps / gspim_fps,
                 "gtu_ms": gtu * 1000.0 / clock_hz,
                 "ppu_ms": ppu_c * 1000.0 / clock_hz,
                 "qisu_ms": qisu_c * 1000.0 / clock_hz,
@@ -653,11 +661,12 @@ def evaluate_resolution_scalability(
             d_blend = math.ceil(hits / degs_pe_cap)
             degs_ms = max(d_fe, d_span, d_issue, d_blend) * 1000.0 / int(degs_pub["clock_hz"])
 
+            eff_bw_res, cold_lat_res = lpddr5_effective_timing(hardware)
             lbytes = fixed_dblu_bytes + i16 * qisu_rec_bytes
             bursts = math.ceil(lbytes / int(dram_cfg["burst_bytes"]))
             dblu_c = (
-                math.ceil(bursts * int(dram_cfg["burst_bytes"]) * clock_hz / float(dram_cfg["peak_read_bytes_per_second"]))
-                + int(dram_cfg["cold_read_latency_cycles"])
+                math.ceil(bursts * int(dram_cfg["burst_bytes"]) * clock_hz / eff_bw_res)
+                + (cold_lat_res if bursts > 0 else 0)
             )
             qisu_c = math.ceil(i16 * int(traffic["qisu_stream_passes"]) / int(qisu_cfg["keys_per_cycle"]))
             ppu_c = int(brow["ppu_cycles"])

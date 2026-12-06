@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: $0 <result-name> <input-dir> <top-module>" >&2
-  echo "Required: BITGS_DC_LIBRARY; optional: BITGS_DC_HOST, BITGS_DC_* constraints" >&2
+  echo "Required: BITGS_DC_LIBRARY; optional: BITGS_DC_HOST (for remote dc_shell), BITGS_DC_* constraints" >&2
 }
 
 if [[ $# -ne 3 ]]; then
@@ -27,9 +27,9 @@ if [[ ! -d $input_dir || ! -f $input_dir/filelist.f ]]; then
   echo "Input directory must contain filelist.f: $input_dir" >&2
   exit 2
 fi
-: "${BITGS_DC_LIBRARY:?Set BITGS_DC_LIBRARY to the remote TSMC .db library path}"
+: "${BITGS_DC_LIBRARY:?Set BITGS_DC_LIBRARY to the TSMC 28 nm .db standard-cell library path}"
 
-dc_host=${BITGS_DC_HOST:-tsmc28-dc}
+dc_host=${BITGS_DC_HOST:-}
 dc_clock_ns=${BITGS_DC_CLOCK_NS:-1.0}
 dc_clock_uncertainty_ns=${BITGS_DC_CLOCK_UNCERTAINTY_NS:-0.05}
 dc_input_delay_ns=${BITGS_DC_INPUT_DELAY_NS:-0.05}
@@ -61,35 +61,58 @@ fingerprint=$(
   } | sha256sum | cut -d' ' -f1
 )
 
-remote_job_dir=".cache/bitgs-dc/$fingerprint"
 mkdir -p "$local_result_dir"
 
-if ! ssh -o BatchMode=yes "$dc_host" "test -f '$remote_job_dir/completed.stamp'"; then
-  ssh -o BatchMode=yes "$dc_host" "mkdir -p '$remote_job_dir/input' '$remote_job_dir/reports'"
-  tar -C "$input_dir" -cf - . | \
-    ssh -o BatchMode=yes "$dc_host" "tar -C '$remote_job_dir/input' -xf -"
-  scp -q "$dc_script" "$dc_host:$remote_job_dir/synthesize.tcl"
-  ssh -o BatchMode=yes "$dc_host" "bash -lc 'cd \"\$HOME/$remote_job_dir\" && \
-    BITGS_DC_TOP=\"$top_module\" \
-    BITGS_DC_FILELIST=\"\$HOME/$remote_job_dir/input/filelist.f\" \
-    BITGS_DC_LIBRARY=\"$BITGS_DC_LIBRARY\" \
-    BITGS_DC_REPORT_DIR=\"\$HOME/$remote_job_dir/reports\" \
-    BITGS_DC_CLOCK_NS=\"$dc_clock_ns\" \
-    BITGS_DC_CLOCK_UNCERTAINTY_NS=\"$dc_clock_uncertainty_ns\" \
-    BITGS_DC_INPUT_DELAY_NS=\"$dc_input_delay_ns\" \
-    BITGS_DC_OUTPUT_DELAY_NS=\"$dc_output_delay_ns\" \
-    BITGS_DC_INPUT_TRANSITION_NS=\"$dc_input_transition_ns\" \
-    BITGS_DC_OUTPUT_LOAD_PF=\"$dc_output_load_pf\" \
-    BITGS_DC_TOGGLE_RATE=\"$dc_toggle_rate\" \
-    BITGS_DC_STATIC_PROBABILITY=\"$dc_static_probability\" \
-    BITGS_DC_MAX_CORES=\"$dc_max_cores\" \
-    BITGS_DC_COMPILE_EFFORT=\"$dc_compile_effort\" \
-    BITGS_DC_BLACKBOX_GLOBS=\"$dc_blackbox_globs\" \
-    dc_shell -no_gui -f synthesize.tcl > dc.log 2>&1 && touch completed.stamp'"
+if [[ -z $dc_host ]]; then
+  command -v dc_shell >/dev/null 2>&1 || {
+    echo "dc_shell not found in PATH; install Synopsys Design Compiler or set BITGS_DC_HOST." >&2
+    exit 1
+  }
+  BITGS_DC_TOP="$top_module" \
+    BITGS_DC_FILELIST="$input_dir/filelist.f" \
+    BITGS_DC_LIBRARY="$BITGS_DC_LIBRARY" \
+    BITGS_DC_REPORT_DIR="$local_result_dir" \
+    BITGS_DC_CLOCK_NS="$dc_clock_ns" \
+    BITGS_DC_CLOCK_UNCERTAINTY_NS="$dc_clock_uncertainty_ns" \
+    BITGS_DC_INPUT_DELAY_NS="$dc_input_delay_ns" \
+    BITGS_DC_OUTPUT_DELAY_NS="$dc_output_delay_ns" \
+    BITGS_DC_INPUT_TRANSITION_NS="$dc_input_transition_ns" \
+    BITGS_DC_OUTPUT_LOAD_PF="$dc_output_load_pf" \
+    BITGS_DC_TOGGLE_RATE="$dc_toggle_rate" \
+    BITGS_DC_STATIC_PROBABILITY="$dc_static_probability" \
+    BITGS_DC_MAX_CORES="$dc_max_cores" \
+    BITGS_DC_COMPILE_EFFORT="$dc_compile_effort" \
+    BITGS_DC_BLACKBOX_GLOBS="$dc_blackbox_globs" \
+    dc_shell -no_gui -f "$dc_script" > "$local_result_dir/dc.log" 2>&1
+else
+  remote_job_dir=".cache/bitgs-dc/$fingerprint"
+  if ! ssh -o BatchMode=yes "$dc_host" "test -f '$remote_job_dir/completed.stamp'"; then
+    ssh -o BatchMode=yes "$dc_host" "mkdir -p '$remote_job_dir/input' '$remote_job_dir/reports'"
+    tar -C "$input_dir" -cf - . | \
+      ssh -o BatchMode=yes "$dc_host" "tar -C '$remote_job_dir/input' -xf -"
+    scp -q "$dc_script" "$dc_host:$remote_job_dir/synthesize.tcl"
+    ssh -o BatchMode=yes "$dc_host" "bash -lc 'cd \"\$HOME/$remote_job_dir\" && \
+      BITGS_DC_TOP=\"$top_module\" \
+      BITGS_DC_FILELIST=\"\$HOME/$remote_job_dir/input/filelist.f\" \
+      BITGS_DC_LIBRARY=\"$BITGS_DC_LIBRARY\" \
+      BITGS_DC_REPORT_DIR=\"\$HOME/$remote_job_dir/reports\" \
+      BITGS_DC_CLOCK_NS=\"$dc_clock_ns\" \
+      BITGS_DC_CLOCK_UNCERTAINTY_NS=\"$dc_clock_uncertainty_ns\" \
+      BITGS_DC_INPUT_DELAY_NS=\"$dc_input_delay_ns\" \
+      BITGS_DC_OUTPUT_DELAY_NS=\"$dc_output_delay_ns\" \
+      BITGS_DC_INPUT_TRANSITION_NS=\"$dc_input_transition_ns\" \
+      BITGS_DC_OUTPUT_LOAD_PF=\"$dc_output_load_pf\" \
+      BITGS_DC_TOGGLE_RATE=\"$dc_toggle_rate\" \
+      BITGS_DC_STATIC_PROBABILITY=\"$dc_static_probability\" \
+      BITGS_DC_MAX_CORES=\"$dc_max_cores\" \
+      BITGS_DC_COMPILE_EFFORT=\"$dc_compile_effort\" \
+      BITGS_DC_BLACKBOX_GLOBS=\"$dc_blackbox_globs\" \
+      dc_shell -no_gui -f synthesize.tcl > dc.log 2>&1 && touch completed.stamp'"
+  fi
+  scp -q "$dc_host:$remote_job_dir/dc.log" "$local_result_dir/dc.log"
+  scp -qr "$dc_host:$remote_job_dir/reports/." "$local_result_dir/"
 fi
 
-scp -q "$dc_host:$remote_job_dir/dc.log" "$local_result_dir/dc.log"
-scp -qr "$dc_host:$remote_job_dir/reports/." "$local_result_dir/"
 printf '%s\n' "$fingerprint" > "$local_result_dir/fingerprint.txt"
 python3 "$repo_root/tools/parse_dc_reports.py" \
   --report-dir "$local_result_dir" \

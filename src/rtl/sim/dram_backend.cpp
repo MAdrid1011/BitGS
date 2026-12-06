@@ -63,6 +63,8 @@ FunctionalDramBackend::FunctionalDramBackend(
   if (!store_ || burst_bytes_ == 0 || latency_cycles_ == 0 || maximum_outstanding_ == 0) {
     throw std::invalid_argument("functional DRAM parameters must be positive");
   }
+  stats_.burst_bytes = burst_bytes_;
+  stats_.transaction_bytes = burst_bytes_;
 }
 
 bool FunctionalDramBackend::submit_read(std::uint64_t address, std::uint32_t tag) {
@@ -72,15 +74,24 @@ bool FunctionalDramBackend::submit_read(std::uint64_t address, std::uint32_t tag
   if (address % burst_bytes_ != 0) {
     throw std::invalid_argument("DRAM burst address is not aligned");
   }
-  pending_.push_back(PendingRead{address, tag, cycle_ + latency_cycles_});
+  pending_.push_back(PendingRead{address, tag, cycle_, cycle_ + latency_cycles_});
+  ++stats_.submitted_bursts;
   return true;
 }
 
 void FunctionalDramBackend::tick() {
   ++cycle_;
+  stats_.asic_cycles = cycle_;
+  stats_.dram_ticks = cycle_;
   while (!pending_.empty() && pending_.front().ready_cycle <= cycle_) {
     const auto request = pending_.front();
     pending_.pop_front();
+    const auto latency = cycle_ - request.submit_cycle;
+    ++stats_.completed_bursts;
+    stats_.total_bytes_read += burst_bytes_;
+    stats_.total_latency_cycles += latency;
+    stats_.min_latency_cycles = std::min(stats_.min_latency_cycles, latency);
+    stats_.max_latency_cycles = std::max(stats_.max_latency_cycles, latency);
     completed_.push_back(DramCompletion{
         request.tag,
         cycle_,
@@ -101,5 +112,7 @@ std::optional<DramCompletion> FunctionalDramBackend::pop_completion() {
 std::uint64_t FunctionalDramBackend::cycle() const noexcept { return cycle_; }
 
 std::size_t FunctionalDramBackend::outstanding() const noexcept { return pending_.size(); }
+
+DramStatistics FunctionalDramBackend::stats() const noexcept { return stats_; }
 
 }  // namespace bitgs::sim

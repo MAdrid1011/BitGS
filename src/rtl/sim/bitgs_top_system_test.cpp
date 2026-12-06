@@ -14,6 +14,8 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <verilated.h>
@@ -23,6 +25,7 @@ namespace {
 constexpr std::uint64_t kMaximumCycles = 100'000;
 constexpr std::size_t kDramBurstBytes = 64;
 constexpr std::size_t kDramWords = kDramBurstBytes / sizeof(std::uint32_t);
+constexpr std::uint64_t kDefaultAsicClockHz = 1'000'000'000ULL;
 constexpr std::size_t kImageWidth = 2;
 constexpr std::size_t kImageHeight = 2;
 constexpr std::size_t kPixels = kImageWidth * kImageHeight;
@@ -188,27 +191,82 @@ void copy_response_data(VBitGSTop& device, std::span<const std::byte> bytes) {
   }
 }
 
-std::uint8_t exercise_dblu(Simulation& simulation) {
-  auto store = std::make_shared<bitgs::sim::BackingStore>(4 * kDramBurstBytes);
+struct DbluCosimResult {
+  std::uint8_t first_correction = 0;
+  bitgs::sim::DramStatistics dram_stats{};
+  std::string ramulator_stats_text;
+};
+
+DbluCosimResult exercise_dblu(
+    Simulation& simulation,
+    const std::filesystem::path& ramulator_config,
+    std::uint64_t asic_clock_hz) {
+  auto store = std::make_shared<bitgs::sim::BackingStore>(16 * kDramBurstBytes);
   for (std::size_t layer = 0; layer < 4; ++layer) {
     const std::array<std::byte, 1> correction = {
         static_cast<std::byte>(6 + layer),
     };
     store->write(layer * kDramBurstBytes, correction);
   }
-  bitgs::sim::FunctionalDramBackend dram(
-      store,
-      kDramBurstBytes,
-      5,
-      8);
+  std::unique_ptr<bitgs::sim::DramBackend> dram;
+  if (!ramulator_config.empty()) {
+#ifdef BITGS_HAS_RAMULATOR
+    dram = bitgs::sim::make_ramulator_backend(
+        ramulator_config,
+        store,
+        kDramBurstBytes,
+        8,
+        asic_clock_hz);
+#else
+    throw std::runtime_error(
+        "Ramulator 2.0 config specified but binary was built without BITGS_HAS_RAMULATOR");
+#endif
+  } else {
+    dram = std::make_unique<bitgs::sim::FunctionalDramBackend>(
+        store,
+        kDramBurstBytes,
+        5,
+        8);
+  }
 
   auto& device = simulation.device();
+  // Exercise RF-CAM update -> query -> load coalescing through DBLU <-> LPDDR5.
+  device.io_dblu_update_valid = 1;
+  device.io_dblu_update_bits_attributeStream = 2;
+  device.io_dblu_update_bits_currentLayer = 0;
+  device.io_dblu_update_bits_uncertaintyIndex = 4;
+  device.io_dblu_update_bits_actualAdditionalLayers = 1;
+  simulation.settle();
+  while (!device.io_dblu_update_ready) {
+    simulation.tick();
+  }
+  simulation.tick();
+  device.io_dblu_update_valid = 0;
+
+  device.io_dblu_query_valid = 1;
+  device.io_dblu_query_bits_attributeStream = 2;
+  device.io_dblu_query_bits_currentLayer = 0;
+  device.io_dblu_query_bits_uncertaintyIndex = 4;
+  simulation.settle();
+  while (!device.io_dblu_query_ready) {
+    simulation.tick();
+  }
+  simulation.tick();
+  device.io_dblu_query_valid = 0;
+  while (!device.io_dblu_prediction_valid) {
+    simulation.tick();
+  }
+  const std::uint8_t predicted_delta =
+      device.io_dblu_prediction_bits_additionalLayers;
+  require(predicted_delta >= 1, "DBLU RF-CAM returned invalid delta_k prediction");
+  simulation.tick();
+
   device.io_dblu_load_valid = 1;
   device.io_dblu_load_bits_gaussianId = 42;
   device.io_dblu_load_bits_gaussianInGroup = 0;
   device.io_dblu_load_bits_attributeStream = 2;
   device.io_dblu_load_bits_currentLayer = 0;
-  device.io_dblu_load_bits_additionalLayers = 1;
+  device.io_dblu_load_bits_additionalLayers = predicted_delta;
   device.io_dblu_load_bits_firstLayerAddress = 0;
   device.io_dblu_load_bits_layerStrideBytes = kDramBurstBytes;
   device.io_dblu_load_bits_waitingContexts = 1;
@@ -224,26 +282,26 @@ std::uint8_t exercise_dblu(Simulation& simulation) {
   bool last_refinement = false;
   while (!last_refinement) {
     simulation.settle();
-    if (device.io_dblu_dramRequest_valid) {
-      require(dram.submit_read(
+    if (device.io_dblu_dramRequest_valid && device.io_dblu_dramRequest_ready) {
+      require(dram->submit_read(
                   device.io_dblu_dramRequest_bits_address,
                   device.io_dblu_dramRequest_bits_tag),
-              "functional DRAM rejected an accepted request");
+              "DRAM backend rejected an accepted request");
     }
     simulation.tick();
-    dram.tick();
+    dram->tick();
 
-    if (auto completion = dram.pop_completion()) {
+    if (auto completion = dram->pop_completion()) {
       device.io_dblu_dramResponse_valid = 1;
       device.io_dblu_dramResponse_bits_tag = completion->tag;
       copy_response_data(device, completion->data);
       simulation.settle();
       while (!device.io_dblu_dramResponse_ready) {
         simulation.tick();
-        dram.tick();
+        dram->tick();
       }
       simulation.tick();
-      dram.tick();
+      dram->tick();
       device.io_dblu_dramResponse_valid = 0;
     }
 
@@ -258,7 +316,12 @@ std::uint8_t exercise_dblu(Simulation& simulation) {
   require(saw_refinement, "DBLU did not return a refinement layer");
   require(first_correction == 6,
           "DBLU extracted the wrong correction nibble from DRAM");
-  return first_correction;
+  require(dram->outstanding() == 0, "DRAM backend still has outstanding requests");
+  return DbluCosimResult{
+      first_correction,
+      dram->stats(),
+      dram->dump_memory_stats(),
+  };
 }
 
 struct Contribution {
@@ -405,20 +468,52 @@ void write_ppm(
 int main(int argc, char** argv) {
   try {
     Verilated::commandArgs(argc, argv);
+    std::filesystem::path output_ppm;
+    std::filesystem::path ramulator_config;
+    std::filesystem::path stats_out;
+    std::uint64_t asic_clock_hz = kDefaultAsicClockHz;
+
+    for (int i = 1; i < argc; ++i) {
+      const std::string_view arg(argv[i]);
+      if (arg == "--ramulator-config" && i + 1 < argc) {
+        ramulator_config = argv[++i];
+      } else if (arg == "--stats-out" && i + 1 < argc) {
+        stats_out = argv[++i];
+      } else if (arg == "--output-ppm" && i + 1 < argc) {
+        output_ppm = argv[++i];
+      } else if (arg == "--clock-hz" && i + 1 < argc) {
+        asic_clock_hz = std::stoull(argv[++i]);
+      } else if (!arg.starts_with("--") && output_ppm.empty()) {
+        output_ppm = argv[i];
+      } else {
+        throw std::invalid_argument(
+            "usage: VBitGSTop [output.ppm] [--ramulator-config CONFIG] [--stats-out PATH] [--clock-hz HZ]");
+      }
+    }
+
     Simulation simulation;
     exercise_ppu(simulation);
     exercise_qisu(simulation);
-    const auto correction = exercise_dblu(simulation);
-    const auto image = exercise_cbru(simulation, correction);
-    if (argc == 2) {
-      write_ppm(argv[1], image);
-    } else if (argc > 2) {
-      throw std::invalid_argument("usage: VBitGSTop [output.ppm]");
+    const auto dblu_result = exercise_dblu(simulation, ramulator_config, asic_clock_hz);
+    const auto image = exercise_cbru(simulation, dblu_result.first_correction);
+    if (!output_ppm.empty()) {
+      write_ppm(output_ppm, image);
     }
+    if (!stats_out.empty() && !dblu_result.ramulator_stats_text.empty()) {
+      if (stats_out.has_parent_path()) {
+        std::filesystem::create_directories(stats_out.parent_path());
+      }
+      std::ofstream out(stats_out);
+      require(static_cast<bool>(out), "cannot write Ramulator stats output");
+      out << dblu_result.ramulator_stats_text;
+    }
+    const char* dram_label = ramulator_config.empty() ? "functional" : "ramulator2_lpddr5";
     std::cout << "BitGSTop system path passed in " << simulation.cycle()
               << " cycles, rendered " << kPixels << " RGB pixels, generated "
               << simulation.device().io_cbru_generatedBlocks
-              << " 4x4 blocks\n";
+              << " 4x4 blocks, dram=" << dram_label
+              << ", dram_bursts=" << dblu_result.dram_stats.completed_bursts
+              << ", dram_cycles=" << dblu_result.dram_stats.asic_cycles << '\n';
     return 0;
   } catch (const std::exception& error) {
     std::cerr << "BitGSTop system path failed: " << error.what() << '\n';

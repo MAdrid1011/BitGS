@@ -5,7 +5,7 @@
   "fp32_quality_views": "data/quality/fp32_quality_views.csv",
   "fp32_quality_manifest": "data/quality/fp32_quality_manifest.json",
   "rendering_config": "configs/rendering.json",
-  "output": "results/bitgs_simulator/quality.json",
+  "output": "results/quality/quality.json",
   "morton_bits_per_axis": 10,
   "ssim_window_size": 11,
   "ssim_sigma": 1.5,

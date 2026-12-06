@@ -8,7 +8,7 @@
     "progressive_views": "data/traces/complete_traffic_model_views.csv",
     "static_quality_views": "data/traces/complete_static_sweep.csv",
     "progressive_quality_views": "data/traces/complete_progressive_oracle.csv",
-    "quality_report": "results/bitgs_simulator/quality.json",
+    "quality_report": "results/quality/quality.json",
     "precision_views": "data/traces/blend_precision_views.csv",
     "precision_block_pairs": "data/traces/blend_precision_block_pairs_views.csv",
     "partial_product_reuse_profiles": "data/traces/partial_product_reuse_profiles.csv"

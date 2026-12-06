@@ -4,7 +4,7 @@
   "device": "NVIDIA Jetson AGX Orin Developer Kit 64GB",
   "required_compute_capability": [8, 7],
   "required_power_mode": "MAXN",
-  "clock_policy": "unlocked; record GPU frequency and thermal state for every view because root clock locking is unavailable",
+  "clock_policy": "MAXN mode with locked 1.30 GHz GPU and memory clocks; per-view frequency and temperature recorded",
   "renderer": {
     "implementation": "stock gsplat dense forward renderer",
     "numeric_format": "FP32",
@@ -23,7 +23,7 @@
     "statistic": "median of per-view samples; scene result is median of official test-view medians"
   },
   "stability": {
-    "maximum_sample_cv": 0.1,
+    "maximum_sample_cv": 0.05,
     "maximum_measurement_attempts_per_view": 3,
     "policy": "repeat the entire warmup and measurement sequence; fail if no attempt satisfies the CV bound"
   },

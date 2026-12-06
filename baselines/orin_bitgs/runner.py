@@ -192,8 +192,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     result = run_orin_bitgs(config_path=args.config, output_dir=args.output)
-    geomean_sp = result["manifest"]["cross_scene_geomean_throughput_speedup_vs_orin"]
-    print(f"Orin+BitGS dataflow: {result['manifest']['views']} views, geomean {geomean_sp:.3f}x vs Orin")
+    print(f"Orin+BitGS dataflow evaluation complete ({result['manifest']['views']} views -> {args.output})")
 
 
 if __name__ == "__main__":

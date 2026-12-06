@@ -18,11 +18,13 @@ CBRU_THROUGHPUT_VERILATOR_DIR := $(BUILD_ROOT)/verilator/cbru-throughput
 CPC_REUSE_CONTROL_VERILATOR_DIR := $(BUILD_ROOT)/verilator/cpc-reuse-control
 RAMULATOR_DRAM_BUILD_DIR := $(BUILD_ROOT)/sim-ramulator
 RAMULATOR_ROOT ?= ../../third_party/ramulator2
+RAMULATOR_CONFIG ?= ../../configs/ramulator/bitgs_lpddr5.yaml
+RAMULATOR_LIB_DIR := $(abspath $(RAMULATOR_ROOT))
+DRAM_BACKEND_LIB := $(abspath $(RAMULATOR_DRAM_BUILD_DIR))/libbitgs_dram_backend.a
 
 TOP_SYSTEM_TEST := $(abspath sim/bitgs_top_system_test.cpp)
 CBRU_THROUGHPUT_TEST := $(abspath sim/cbru_throughput_test.cpp)
 CPC_REUSE_CONTROL_TEST := $(abspath sim/partial_product_reuse_control_test.cpp)
-DRAM_BACKEND_SOURCE := $(abspath sim/dram_backend.cpp)
 
 CBRU_THROUGHPUT_INPUT_LANES ?= 1
 CBRU_THROUGHPUT_CHECKER_LANES ?= 2
@@ -36,7 +38,7 @@ CPC_REUSE_STAMP := $(CPC_REUSE_CONTROL_DIR)/.elaborated
 .PHONY: check compile test check-architecture-contract \
 	emit-architecture-contract emit-top-verification-ablations \
 	emit-cbru-throughput-ablations emit-cpc-reuse-control emit-synthesis \
-	verilate-top-system test-top-system \
+	build-ramulator-dram verilate-top-system test-top-system \
 	verilate-cbru-throughput test-cbru-throughput \
 	verilate-cpc-reuse-control test-cpc-reuse-control \
 	test-ramulator-dram clean
@@ -86,14 +88,22 @@ emit-synthesis:
 		"runMain bitgs.rtl.cbru.EmitCbru" \
 		"runMain bitgs.rtl.cbru.EmitPartialProductReuseControl"
 
-verilate-top-system: emit-top-verification-ablations
+build-ramulator-dram:
+	@cmake -S sim -B "$(RAMULATOR_DRAM_BUILD_DIR)" \
+		-DBITGS_ENABLE_RAMULATOR=ON \
+		-DRAMULATOR_ROOT="$(abspath $(RAMULATOR_ROOT))" \
+		-DCMAKE_BUILD_TYPE=Release
+	@cmake --build "$(RAMULATOR_DRAM_BUILD_DIR)" --parallel
+
+verilate-top-system: emit-top-verification-ablations build-ramulator-dram
 	@pids=""; status=0; for mode in $(ABLATION_MODES); do \
 		(mkdir -p "$(TOP_VERILATOR_DIR)/system-$$mode"; \
 		cd "$(TOP_VERIFICATION_DIR)/$$mode" && \
 		$(VERILATOR) --cc --exe --build -j 2 --assert --top-module BitGSTop \
-			-f filelist.f "$(TOP_SYSTEM_TEST)" "$(DRAM_BACKEND_SOURCE)" \
+			-f filelist.f "$(TOP_SYSTEM_TEST)" \
 			--Mdir "$(abspath $(TOP_VERILATOR_DIR)/system-$$mode)" \
-			-CFLAGS '-std=c++20 -O2 -Wall -Wextra -Werror -Wno-pedantic -Wno-format -I$(abspath sim)') & \
+			-CFLAGS '-std=c++20 -O2 -Wall -Wextra -Werror -Wno-pedantic -Wno-format -DBITGS_HAS_RAMULATOR=1 -I$(abspath sim)' \
+			-LDFLAGS '$(DRAM_BACKEND_LIB) -L$(RAMULATOR_LIB_DIR) -lramulator -Wl,-rpath,$(RAMULATOR_LIB_DIR)') & \
 		pids="$$pids $$!"; \
 	done; \
 	for pid in $$pids; do wait $$pid || status=1; done; exit $$status
@@ -101,7 +111,9 @@ verilate-top-system: emit-top-verification-ablations
 test-top-system: verilate-top-system
 	@pids=""; status=0; for mode in $(ABLATION_MODES); do \
 		"$(TOP_VERILATOR_DIR)/system-$$mode/VBitGSTop" \
-			"$(TOP_VERILATOR_DIR)/system-$$mode/fixture.ppm" & pids="$$pids $$!"; \
+			--output-ppm "$(TOP_VERILATOR_DIR)/system-$$mode/fixture.ppm" \
+			--ramulator-config "$(abspath $(RAMULATOR_CONFIG))" \
+			--stats-out "$(TOP_VERILATOR_DIR)/system-$$mode/ramulator_stats.yaml" & pids="$$pids $$!"; \
 	done; \
 	for pid in $$pids; do wait $$pid || status=1; done; exit $$status
 
@@ -136,12 +148,7 @@ verilate-cpc-reuse-control: emit-cpc-reuse-control
 test-cpc-reuse-control: verilate-cpc-reuse-control
 	@"$(CPC_REUSE_CONTROL_VERILATOR_DIR)/VPartialProductReuseControl"
 
-test-ramulator-dram:
-	@cmake -S sim -B "$(RAMULATOR_DRAM_BUILD_DIR)" \
-		-DBITGS_ENABLE_RAMULATOR=ON \
-		-DRAMULATOR_ROOT="$(abspath $(RAMULATOR_ROOT))" \
-		-DCMAKE_BUILD_TYPE=Release
-	@cmake --build "$(RAMULATOR_DRAM_BUILD_DIR)" --parallel
+test-ramulator-dram: build-ramulator-dram
 	@ctest --test-dir "$(RAMULATOR_DRAM_BUILD_DIR)" --output-on-failure
 
 clean:

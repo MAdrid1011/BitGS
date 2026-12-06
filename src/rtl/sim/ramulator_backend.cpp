@@ -6,8 +6,10 @@
 #include <ramulator/frontend/i_frontend.h>
 #include <ramulator/memory_system/i_memory_system.h>
 
+#include <algorithm>
 #include <cmath>
 #include <deque>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -44,6 +46,8 @@ class RamulatorDramBackend final : public DramBackend {
     }
     const auto dram_hz = 1.0e9L / tck_ns;
     dram_ticks_per_asic_cycle_ = dram_hz / static_cast<long double>(asic_clock_hz_);
+    stats_.burst_bytes = burst_bytes_;
+    stats_.transaction_bytes = transaction_bytes_;
   }
 
   ~RamulatorDramBackend() override {
@@ -66,10 +70,12 @@ class RamulatorDramBackend final : public DramBackend {
     auto logical = std::make_shared<LogicalRead>();
     logical->address = address;
     logical->tag = tag;
+    logical->submit_cycle = cycle_;
     logical->remaining_fragments = burst_bytes_ / transaction_bytes_;
     if (!send_fragment(logical, address)) {
       return false;
     }
+    ++stats_.submitted_bursts;
     logical_reads_.emplace(tag, logical);
     for (std::size_t offset = transaction_bytes_; offset < burst_bytes_; offset += transaction_bytes_) {
       pending_fragments_.push_back(Fragment{logical, address + offset});
@@ -79,6 +85,7 @@ class RamulatorDramBackend final : public DramBackend {
 
   void tick() override {
     ++cycle_;
+    stats_.asic_cycles = cycle_;
     while (!pending_fragments_.empty()) {
       const auto fragment = pending_fragments_.front();
       if (!send_fragment(fragment.logical, fragment.address)) {
@@ -89,6 +96,7 @@ class RamulatorDramBackend final : public DramBackend {
     dram_phase_ += dram_ticks_per_asic_cycle_;
     while (dram_phase_ >= 1.0L) {
       memory_->tick();
+      ++stats_.dram_ticks;
       dram_phase_ -= 1.0L;
     }
   }
@@ -104,11 +112,19 @@ class RamulatorDramBackend final : public DramBackend {
 
   std::uint64_t cycle() const noexcept override { return cycle_; }
   std::size_t outstanding() const noexcept override { return logical_reads_.size(); }
+  DramStatistics stats() const noexcept override { return stats_; }
+
+  std::string dump_memory_stats() const override {
+    std::ostringstream oss;
+    memory_->print_stats(oss);
+    return oss.str();
+  }
 
  private:
   struct LogicalRead {
     std::uint64_t address = 0;
     std::uint32_t tag = 0;
+    std::uint64_t submit_cycle = 0;
     std::size_t remaining_fragments = 0;
   };
 
@@ -124,6 +140,12 @@ class RamulatorDramBackend final : public DramBackend {
         0,
         [this, logical](Ramulator::Request&) {
           if (--logical->remaining_fragments == 0) {
+            const auto latency = cycle_ - logical->submit_cycle;
+            ++stats_.completed_bursts;
+            stats_.total_bytes_read += burst_bytes_;
+            stats_.total_latency_cycles += latency;
+            stats_.min_latency_cycles = std::min(stats_.min_latency_cycles, latency);
+            stats_.max_latency_cycles = std::max(stats_.max_latency_cycles, latency);
             completed_.push_back(DramCompletion{
                 logical->tag,
                 cycle_,
@@ -141,6 +163,7 @@ class RamulatorDramBackend final : public DramBackend {
   std::uint64_t asic_clock_hz_;
   std::size_t transaction_bytes_ = 0;
   std::uint64_t cycle_ = 0;
+  DramStatistics stats_{};
   long double dram_ticks_per_asic_cycle_ = 0.0L;
   long double dram_phase_ = 0.0L;
   Ramulator::IFrontEnd* frontend_ = nullptr;

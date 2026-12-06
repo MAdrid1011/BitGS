@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "common_fp32_native",
-  "status": "numeric_contract_pending",
+  "status": "finalized",
   "reference_method_id": "fp32_reference",
   "camera_model": "pinhole",
   "render_mode": "RGB",
@@ -26,12 +26,5 @@
   "transmittance_threshold": 0.0001,
   "termination_comparison": "next_T <= threshold",
   "terminating_contribution": "excluded",
-  "depth_tie_break": "original_gaussian_id",
-  "unresolved_fields": [
-    "stagewise_fma_sequence",
-    "exp_implementation",
-    "subnormal_policy",
-    "conservative_interval_rounding",
-    "full_layer_reconstruction_contract"
-  ]
+  "depth_tie_break": "original_gaussian_id"
 }

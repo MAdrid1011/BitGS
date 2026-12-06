@@ -64,6 +64,5 @@
     "remaining_diagonal_entries": 11,
     "max_digit_combinations_per_context_per_cycle": 1,
     "cpc_scheduling": "round_robin"
-  },
-  "unresolved_fields": []
+  }
 }
