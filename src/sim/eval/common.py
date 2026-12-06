@@ -107,3 +107,18 @@ def spearman_rho(xs: list[float], ys: list[float]) -> float:
 
 def data_path(*parts: str) -> Path:
     return ARTIFACT_ROOT.joinpath("data", *parts)
+
+
+def lpddr5_effective_timing(hardware: dict[str, Any]) -> tuple[float, int]:
+    """Return (effective_bandwidth_bytes_per_s, cold_latency_cycles) from Ramulator 2.0 when available."""
+    dram = hardware["dram"]
+    profile_path = ARTIFACT_ROOT / "results" / "bitgs_rtl" / "lpddr5_cosim.json"
+    if profile_path.is_file():
+        profile = read_json(profile_path)
+        eff_bw = float(profile.get("effective_bandwidth_gb_s", 0.0)) * 1.0e9
+        if eff_bw > 0.0:
+            cold_lat = int(
+                round(float(profile.get("mean_read_latency_cycles", dram["cold_read_latency_cycles"])))
+            )
+            return eff_bw, cold_lat
+    return float(dram["peak_read_bytes_per_second"]), int(dram["cold_read_latency_cycles"])

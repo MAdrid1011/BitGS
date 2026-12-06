@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bitgs"
 version = "0.1.0"
-description = "BitGS Chisel RTL, Verilator + Ramulator 2.0 co-simulation, functional reference, and evaluation framework"
+description = "BitGS Chisel RTL, Verilator + Ramulator 2.0 co-simulation, 28 nm synthesis flow, and companion evaluation suite"
 requires-python = ">=3.10"
 dependencies = []
 
