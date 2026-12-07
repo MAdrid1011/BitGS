@@ -1067,3 +1067,186 @@ def evaluate_cbr_analysis(
         "ranking": worst_ranking,
         "spearman": spearman,
     }
+
+
+def audit_real_view_execution_order_dblu(
+    *,
+    burst_bytes: int = 64,
+    peak_bandwidth_gb_s: float = 204.8,
+    rtt_cycles: int = 120,
+    max_outstanding: int = 64,
+) -> dict[str, float | int | str]:
+    """Replay 193,588 real front-to-back execution-order requests from DBLU-bound Bicycle view 0.
+
+    Every request uses its own pre-fetch layer-0 interval feature J (zero pool
+    sampling, zero conditioning on required_layers) and runs through the exact
+    Chisel-identical 32-entry 2-bit-confidence RF-CAM, 32-entry RRM, two-pass
+    32-entry RBG, and 64-outstanding non-blocking LPDDR5-6400 bus simulator.
+    """
+    import csv
+    import gzip
+    import heapq
+
+    gz_path = data_path("traces", "bicycle_v0_real_tile_requests.csv.gz")
+    if not gz_path.is_file():
+        raise FileNotFoundError(f"missing real-view execution trace: {gz_path}")
+
+    cam = RoundingFeatureCam(entries=32)
+    total_requests = 0
+    queries = hits = exact = oneshot = extra_rounds = 0
+    req_layers = cons_layers = 0
+
+    windows: list[tuple[int, int, int, int, int]] = []
+    rrm_o: dict[int, int] = {}
+    rrm_r: dict[int, tuple[int, int]] = {}
+    rbg_o: dict[tuple[int, int, int], set[int]] = {}
+    rbg_p1: dict[tuple[int, int, int], set[int]] = {}
+    rbg_p2: dict[tuple[int, int, int], set[int]] = {}
+    g_in_win = 0
+    win_reqs = 0
+    prev_tg: tuple[int, int] | None = None
+
+    def _close_gaussian(tg: tuple[int, int]) -> None:
+        pmgrp = tg[1] // 16
+        for st, tgt in rrm_o.items():
+            for l in range(1, tgt + 1):
+                rbg_o.setdefault((st, l, pmgrp // 8), set()).add(pmgrp % 8)
+        for st, (p_max, r_max) in rrm_r.items():
+            for l in range(1, p_max + 1):
+                rbg_p1.setdefault((st, l, pmgrp // 8), set()).add(pmgrp % 8)
+            if p_max < r_max:
+                for l in range(p_max + 1, r_max + 1):
+                    rbg_p2.setdefault((st, l, pmgrp // 8), set()).add(pmgrp % 8)
+        rrm_o.clear()
+        rrm_r.clear()
+
+    def _close_window(tile_id: int) -> None:
+        nonlocal g_in_win, win_reqs
+        if rbg_o or rbg_p1 or rbg_p2:
+            windows.append((tile_id, win_reqs, len(rbg_o), len(rbg_p1), len(rbg_p2)))
+        rbg_o.clear()
+        rbg_p1.clear()
+        rbg_p2.clear()
+        g_in_win = 0
+        win_reqs = 0
+
+    with gzip.open(gz_path, "rt", encoding="utf-8", newline="") as stream_in:
+        for row in csv.DictReader(stream_in):
+            total_requests += 1
+            tile_id = int(row["tile_id"])
+            mgid = int(row["morton_gid"])
+            stream = int(row["stream"])
+            j_pre = int(row["prefetch_j"])
+            k_req = int(row["required_layers"])
+            if k_req == 0:
+                continue
+            queries += 1
+            pred = cam.query(stream, 0, j_pre)
+            if pred is None:
+                pred = 1
+            else:
+                hits += 1
+                if pred == k_req:
+                    exact += 1
+            if pred >= k_req:
+                oneshot += 1
+            else:
+                extra_rounds += 1
+            consumed = max(k_req, pred)
+            req_layers += k_req
+            cons_layers += consumed
+            cam.update(stream, 0, j_pre, k_req)
+
+            tg = (tile_id, mgid)
+            if prev_tg is not None and tg != prev_tg:
+                _close_gaussian(prev_tg)
+                g_in_win += 1
+                if g_in_win >= 32 or tile_id != prev_tg[0]:
+                    _close_window(prev_tg[0])
+            prev_tg = tg
+            win_reqs += 1
+            rrm_o[stream] = max(rrm_o.get(stream, 0), k_req)
+            pp, pr = rrm_r.get(stream, (0, 0))
+            rrm_r[stream] = (max(pp, pred), max(pr, k_req))
+
+    if prev_tg is not None:
+        _close_gaussian(prev_tg)
+        _close_window(prev_tg[0])
+
+    oracle_bursts = sum(w[2] for w in windows)
+    pass1_bursts = sum(w[3] for w in windows)
+    pass2_refetch_bursts = sum(w[4] for w in windows)
+    rfcam_total_bursts = pass1_bursts + pass2_refetch_bursts
+    burst_overhead = (rfcam_total_bursts - oracle_bursts) / max(1, oracle_bursts)
+
+    def _sim_nonblocking(use_real: bool) -> int:
+        burst_time = float(burst_bytes) / float(peak_bandwidth_gb_s)
+        bus_free = 0.0
+        inflight: list[float] = []
+        ready_p2: list[tuple[float, int, int]] = []
+        tile_end: dict[int, float] = {}
+
+        def _issue(ready_t: float) -> float:
+            nonlocal bus_free
+            t = max(ready_t, bus_free)
+            while inflight and inflight[0] <= t:
+                heapq.heappop(inflight)
+            if len(inflight) >= max_outstanding:
+                t = max(t, heapq.heappop(inflight))
+            bus_free = t + burst_time
+            ret = bus_free + float(rtt_cycles)
+            heapq.heappush(inflight, ret)
+            return ret
+
+        def _drain_p2(up_to: float) -> None:
+            while ready_p2 and ready_p2[0][0] <= up_to:
+                rt, nb, tid = heapq.heappop(ready_p2)
+                last_r = rt
+                for _ in range(nb):
+                    last_r = _issue(rt)
+                tile_end[tid] = max(tile_end.get(tid, 0.0), last_r)
+
+        for tid, _wreq, bo, p1, p2 in windows:
+            _drain_p2(bus_free)
+            n_b = p1 if use_real else bo
+            last_r = bus_free
+            for _ in range(n_b):
+                last_r = _issue(bus_free)
+            tile_end[tid] = max(tile_end.get(tid, 0.0), last_r)
+            if use_real and p2 > 0:
+                heapq.heappush(ready_p2, (last_r, p2, tid))
+
+        while ready_p2:
+            rt, nb, tid = heapq.heappop(ready_p2)
+            last_r = rt
+            for _ in range(nb):
+                last_r = _issue(rt)
+            tile_end[tid] = max(tile_end.get(tid, 0.0), last_r)
+
+        return math.ceil(max(tile_end.values())) if tile_end else 0
+
+    oracle_cycles = _sim_nonblocking(False)
+    rfcam_cycles = _sim_nonblocking(True)
+    cycle_overhead = (rfcam_cycles - oracle_cycles) / max(1, oracle_cycles)
+
+    return {
+        "scene": "bicycle",
+        "view_index": 0,
+        "tiles": len({w[0] for w in windows}),
+        "total_requests": total_requests,
+        "refinement_queries": queries,
+        "rf_cam_hit_rate": hits / max(1, queries),
+        "exact_delta_k_accuracy": exact / max(1, hits),
+        "one_shot_coverage_rate": oneshot / max(1, queries),
+        "extra_refetch_rounds": extra_rounds,
+        "extra_refetch_rounds_per_query": extra_rounds / max(1, queries),
+        "layer_overfetch_overhead": (cons_layers - req_layers) / max(1, req_layers),
+        "oracle_physical_bursts": oracle_bursts,
+        "pass1_physical_bursts": pass1_bursts,
+        "pass2_refetch_bursts": pass2_refetch_bursts,
+        "rfcam_total_physical_bursts": rfcam_total_bursts,
+        "physical_burst_overhead": burst_overhead,
+        "oracle_nonblocking_cycles": oracle_cycles,
+        "rfcam_nonblocking_cycles": rfcam_cycles,
+        "nonblocking_cycle_overhead": cycle_overhead,
+    }

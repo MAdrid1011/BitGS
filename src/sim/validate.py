@@ -5,7 +5,7 @@ import random
 
 from .config import SimulatorSpec
 from .dynamic import RoundingFeatureCam, blending_rounding_feature
-from .eval.dbl_cbr_analysis import compare_rf_cam_vs_direct_lut
+from .eval.dbl_cbr_analysis import audit_real_view_execution_order_dblu, compare_rf_cam_vs_direct_lut
 from .functional import (
     CameraModel,
     LayeredGaussianCodec,
@@ -299,6 +299,19 @@ def validate_core(device: str = "cpu") -> dict[str, object]:
         raise AssertionError(f"Live pre-fetch Eq. (2) RF-CAM audit below bound: {live_prefetch_rf_cam}")
 
     # Compare 32-entry 128 B RF-CAM against iso-budget (~110 B) direct-indexed LUT under pre-fetch features
+    real_view_dblu_audit = audit_real_view_execution_order_dblu(
+        burst_bytes=hardware.dram.burst_bytes,
+        peak_bandwidth_gb_s=hardware.dram.peak_read_bytes_per_second / 1.0e9,
+        rtt_cycles=hardware.dram.cold_read_latency_cycles,
+        max_outstanding=hardware.dram.maximum_outstanding_reads,
+    )
+    if (
+        float(real_view_dblu_audit["exact_delta_k_accuracy"]) < 0.80
+        or float(real_view_dblu_audit["one_shot_coverage_rate"]) < 0.90
+        or float(real_view_dblu_audit["nonblocking_cycle_overhead"]) > 0.08
+    ):
+        raise AssertionError(f"Real-view execution-order DBLU audit failed: {real_view_dblu_audit}")
+
     rf_cam_vs_lut = compare_rf_cam_vs_direct_lut()
     if float(rf_cam_vs_lut["per_tile_cold_start"]["rf_cam_hit_rate"]) <= float(
         rf_cam_vs_lut["per_tile_cold_start"]["direct_lut_hit_rate"]
@@ -347,6 +360,7 @@ def validate_core(device: str = "cpu") -> dict[str, object]:
         "stage4_dblu": {
             **closed_loop["stage4_dblu"],
             "live_prefetch_rf_cam_audit": live_prefetch_rf_cam,
+            "real_view_execution_order_dblu_audit": real_view_dblu_audit,
             "rf_cam_vs_direct_lut": rf_cam_vs_lut,
         },
         "stage5_cbru": {

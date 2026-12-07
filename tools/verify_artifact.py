@@ -247,6 +247,14 @@ def _check_reproduced_results(check: Checker) -> None:
             and int(early.get("t_mismatches", -1)) == 0,
             "Fixed-frontend Stage 4/5 dynamic early-stop audit failed",
         )
+        real_dblu = val.get("stage4_dblu", {}).get("real_view_execution_order_dblu_audit", {})
+        check.require(
+            int(real_dblu.get("total_requests", 0)) >= 100000
+            and float(real_dblu.get("exact_delta_k_accuracy", 0.0)) >= 0.80
+            and float(real_dblu.get("one_shot_coverage_rate", 0.0)) >= 0.90
+            and float(real_dblu.get("nonblocking_cycle_overhead", 1.0)) <= 0.08,
+            "Real-view execution-order DBLU audit failed",
+        )
         live_rf = val.get("stage4_dblu", {}).get("live_prefetch_rf_cam_audit", {})
         check.require(
             float(live_rf.get("exact_delta_k_accuracy", 0.0)) >= 0.70
