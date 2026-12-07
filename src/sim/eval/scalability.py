@@ -23,7 +23,7 @@ from .common import (
     stable_seed,
     write_csv,
 )
-from .dbl_cbr_analysis import COLOR_STREAMS, VISIBILITY_STREAMS
+from .dbl_cbr_analysis import COLOR_STREAMS, VISIBILITY_STREAMS, prefetch_feature_pool
 
 SENS_SCENES = ("bicycle", "treehill", "drjohnson")
 WINDOW_ENTRIES = (8, 16, 32, 64, 128)
@@ -88,6 +88,8 @@ class _ReplayResult:
 
 def _replay_sens_view(view: _PreparedView, point: _ReplayPoint) -> _ReplayResult:
     cam = RoundingFeatureCam(point.cam_entries)
+    pf_pool = prefetch_feature_pool(point.refinement_bits)
+    pf_cursor = {k: (stable_seed(*view.key) + k * 131) % len(v) for k, v in pf_pool.items()}
     bpb = point.blocks_per_burst
     idx = 0
     queries = 0
@@ -136,17 +138,11 @@ def _replay_sens_view(view: _PreparedView, point: _ReplayPoint) -> _ReplayResult
                     diag_rounds += c_ch + v_ch - 1
                 if req == 0:
                     continue
-                stream = (
-                    VISIBILITY_STREAMS + ch
-                    if c_blk >= v_blk
-                    else stream_gid % VISIBILITY_STREAMS
-                )
-                terms = [2 ** (point.refinement_bits * l) for l in (c_l, v_l) if l > 0]
-                feat = (
-                    0
-                    if not terms
-                    else min(point.refinement_bits * point.refinement_layers, math.ceil(math.log2(sum(terms))))
-                )
+                stream = 4 if c_blk >= v_blk else 3
+                pool_k = pf_pool[req]
+                c_idx = pf_cursor[req]
+                feat = pool_k[c_idx]
+                pf_cursor[req] = (c_idx + 1) % len(pool_k)
                 pred = cam.query(stream, 0, feat)
                 queries += 1
                 if pred is None:

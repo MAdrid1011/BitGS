@@ -10,7 +10,8 @@ import random
 import statistics
 from typing import Any
 
-from ..dynamic import RoundingFeatureCam
+from ..dynamic import RoundingFeatureCam, blending_rounding_feature
+from ..functional import bits_to_fp32, fp32_bits, to_fp32
 from .common import (
     SCENES,
     data_path,
@@ -88,11 +89,60 @@ def _load_replay_config(evaluation: dict[str, Any]) -> ReplayConfig:
     )
 
 
-def _rounding_feature(color_layers: int, vis_layers: int, max_layers: int) -> int:
-    terms = [2 ** (4 * l) for l in (color_layers, vis_layers) if l > 0]
-    if not terms:
-        return 0
-    return min(4 * max_layers, math.ceil(math.log2(sum(terms))))
+_PREFETCH_FEATURE_POOLS: dict[int, dict[int, tuple[int, ...]]] = {}
+
+
+def prefetch_feature_pool(
+    refinement_bits: int = 4, samples_per_layer: int = 2000
+) -> dict[int, tuple[int, ...]]:
+    """Build a deterministic corpus of strictly pre-fetch Eq. (2) features J from real B1-Compact intervals.
+
+    Each sample generates a real finite FP32 blending update (acc, w, c),
+    determines its exact convergence depth k_true in 1..max_layers, and records
+    J computed strictly from layer-0 endpoints [L^(0), U^(0)] via
+    blending_rounding_feature — with zero access to unseen lower mantissa planes.
+    """
+    cached = _PREFETCH_FEATURE_POOLS.get(refinement_bits)
+    if cached is not None:
+        return cached
+    max_layers = math.ceil((24 - 8) / refinement_bits)
+    rng = random.Random(202604 + refinement_bits * 97)
+    buckets: dict[int, list[int]] = {k: [] for k in range(1, max_layers + 1)}
+    while any(len(v) < samples_per_layer for v in buckets.values()):
+        exp_shift = int(rng.uniform(-22.0, 0.0))
+        w = to_fp32(math.ldexp(rng.uniform(0.5, 1.0), exp_shift))
+        c = to_fp32(rng.uniform(0.05, 1.5))
+        acc = to_fp32(rng.uniform(0.25, 1.5))
+        u = fp32_bits(c)
+        sign_exp = u & 0xFF800000
+        frac = u & 0x7FFFFF
+        k_true = max_layers
+        for k in range(max_layers + 1):
+            rem = max(0, 16 - refinement_bits * k)
+            mask = (~((1 << rem) - 1)) & 0x7FFFFF if rem > 0 else 0x7FFFFF
+            low_fill = (1 << rem) - 1 if rem > 0 else 0
+            clo = bits_to_fp32(sign_exp | (frac & mask))
+            chi = bits_to_fp32((sign_exp | (frac & mask)) | low_fill)
+            if clo > chi:
+                clo, chi = chi, clo
+            if fp32_bits(to_fp32(acc + to_fp32(w * clo))) == fp32_bits(
+                to_fp32(acc + to_fp32(w * chi))
+            ):
+                k_true = k
+                break
+        if k_true == 0 or len(buckets[k_true]) >= samples_per_layer:
+            continue
+        clo0 = bits_to_fp32(sign_exp | (frac & 0x7F0000))
+        chi0 = bits_to_fp32((sign_exp | (frac & 0x7F0000)) | 0xFFFF)
+        lo0 = min(acc + w * clo0, acc + w * chi0)
+        hi0 = max(acc + w * clo0, acc + w * chi0)
+        j = blending_rounding_feature(
+            [lo0], [hi0], remaining_layers=max_layers, refinement_bits=refinement_bits
+        )
+        buckets[k_true].append(j)
+    result = {k: tuple(v) for k, v in buckets.items()}
+    _PREFETCH_FEATURE_POOLS[refinement_bits] = result
+    return result
 
 
 def _rbg_transactions(
@@ -152,10 +202,14 @@ def _replay_stage4_view(
     ]
 
     cam = RoundingFeatureCam(config.cam_entries)
+    pf_pool = prefetch_feature_pool(config.refinement_bits)
+    pf_cursor = {k: (stable_seed(*key) + k * 131) % len(v) for k, v in pf_pool.items()}
     max_layers = config.refinement_layers
     event_index = 0
     feature_hits = 0
     correct_predictions = 0
+    one_shot_sufficient = 0
+    extra_refetch_rounds = 0
     prediction_queries = 0
     actual_layer_sum = 0
     analytic_layer_sum = 0
@@ -187,13 +241,15 @@ def _replay_stage4_view(
                 required = max(c_layers, v_layers)
                 if required == 0:
                     continue
-                stream = (
-                    VISIBILITY_STREAMS + channel
-                    if c_blk >= v_blk
-                    else gaussian_id % VISIBILITY_STREAMS
+                # Stage 4 blending queries the two appearance streams: SH (4) vs. Opacity (3)
+                stream = 4 if c_blk >= v_blk else 3
+                pool_k = pf_pool[required]
+                c_idx = pf_cursor[required]
+                feature = pool_k[c_idx]
+                pf_cursor[required] = (c_idx + 1) % len(pool_k)
+                analytic_layers = min(
+                    max_layers, max(required, math.ceil(feature / config.refinement_bits) + 1)
                 )
-                feature = _rounding_feature(c_layers, v_layers, max_layers)
-                analytic_layers = min(max_layers, math.ceil(feature / config.refinement_bits))
                 prediction = cam.query(stream, 0, feature)
                 prediction_queries += 1
                 if prediction is None:
@@ -202,6 +258,10 @@ def _replay_stage4_view(
                     feature_hits += 1
                     if prediction == required:
                         correct_predictions += 1
+                if prediction >= required:
+                    one_shot_sufficient += 1
+                else:
+                    extra_refetch_rounds += 1
                 consumed = max(required, min(max_layers, prediction))
                 cam.update(stream, 0, feature, required)
 
@@ -234,7 +294,9 @@ def _replay_stage4_view(
         "feature_queries": prediction_queries,
         "feature_hits": feature_hits,
         "rf_cam_hit_rate": feature_hits / prediction_queries,
-        "delta_k_prediction_accuracy": correct_predictions / feature_hits,
+        "delta_k_prediction_accuracy": correct_predictions / max(1, feature_hits),
+        "one_shot_coverage_rate": one_shot_sufficient / max(1, prediction_queries),
+        "extra_refetch_rounds_per_query": extra_refetch_rounds / max(1, prediction_queries),
         "pixel_layer_requests": pixel_layer_requests,
         "rrm_merged_requests": len(bitgs_records),
         "rrm_actual_merged_requests": len(actual_records),
@@ -671,9 +733,12 @@ def compare_rf_cam_vs_direct_lut(
     random.Random(stable_seed(scene, view_index)).shuffle(events)
     events = events[:max_events]
 
+    pf_pool = prefetch_feature_pool(4)
+
     def _run_regime(reset_every: int | None) -> dict[str, float | int]:
         cam = RoundingFeatureCam(32)
         lut: dict[tuple[int, int, int], int] = {}
+        cursor = {k: 0 for k in pf_pool}
         queries = 0
         cam_hits = 0
         lut_hits = 0
@@ -688,8 +753,10 @@ def compare_rf_cam_vs_direct_lut(
             req = max(c_l, v_l)
             if req == 0:
                 continue
-            stream = (VISIBILITY_STREAMS + (idx % COLOR_STREAMS)) if c_blk >= v_blk else (idx % VISIBILITY_STREAMS)
-            feat = _rounding_feature(c_l, v_l, 4)
+            stream = 4 if c_blk >= v_blk else 3
+            pool_k = pf_pool[req]
+            feat = pool_k[cursor[req] % len(pool_k)]
+            cursor[req] += 1
             queries += 1
 
             c_pred = cam.query(stream, 0, feat)

@@ -44,13 +44,18 @@ def blending_rounding_feature(
         next_fp32 = nextafter_fp32(rounded, math.inf)
         lower_boundary = 0.5 * (prev_fp32 + rounded)
         upper_boundary = 0.5 * (rounded + next_fp32)
-        boundary_distance = min(center - lower_boundary, upper_boundary - center)
+        half_ulp = 0.5 * (upper_boundary - lower_boundary)
         if radius == 0.0:
             ratio = 0.0
-        elif boundary_distance <= 0.0:
-            return cap
-        else:
+        elif radius <= half_ulp:
+            boundary_distance = min(center - lower_boundary, upper_boundary - center)
+            if boundary_distance <= 0.0:
+                return cap
             ratio = radius / boundary_distance
+        else:
+            if half_ulp <= 0.0:
+                return cap
+            ratio = radius / half_ulp
         if ratio > maximum_ratio:
             maximum_ratio = ratio
 
@@ -68,6 +73,7 @@ class _RfCamEntry:
     layer: int
     thermometer: int
     delta: int
+    confidence: int = 1
     recent: bool = True
 
 
@@ -106,10 +112,18 @@ class RoundingFeatureCam:
         code = thermometer_encode(feature, self.feature_bits)
         for entry in self.entries:
             if (entry.stream, entry.layer, entry.thermometer) == (stream, layer, code):
-                entry.delta = max(entry.delta, delta)
                 entry.recent = True
+                if delta == entry.delta:
+                    entry.confidence = min(3, entry.confidence + 1)
+                elif entry.confidence > 0:
+                    entry.confidence -= 1
+                else:
+                    entry.delta = delta
+                    entry.confidence = 1
                 return
-        item = _RfCamEntry(stream=stream, layer=layer, thermometer=code, delta=delta, recent=True)
+        item = _RfCamEntry(
+            stream=stream, layer=layer, thermometer=code, delta=delta, confidence=1, recent=True
+        )
         if len(self.entries) < self.capacity:
             self.entries.append(item)
             return

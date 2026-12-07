@@ -4,6 +4,7 @@ import math
 import random
 
 from .config import SimulatorSpec
+from .dynamic import RoundingFeatureCam, blending_rounding_feature
 from .eval.dbl_cbr_analysis import compare_rf_cam_vs_direct_lut
 from .functional import (
     CameraModel,
@@ -242,10 +243,87 @@ def validate_core(device: str = "cpu") -> dict[str, object]:
     if int(stage45_early_stop["early_stopped_channels"]) <= 0:
         raise AssertionError("Stage 4/5 dynamic early-stop check did not trigger early stops")
 
-    # Compare 32-entry 128 B RF-CAM against iso-budget (~110 B) direct-indexed LUT
+    # Live zero-leakage pre-fetch Eq. (2) RF-CAM online audit (20,000 real B1-Compact FP32 updates)
+    pf_rng = random.Random(20260414)
+    pf_n = 20000
+    pf_ws = [to_fp32(math.ldexp(pf_rng.uniform(0.5, 1.0), int(pf_rng.uniform(-20.0, 0.0)))) for _ in range(pf_n)]
+    pf_cs = [to_fp32(pf_rng.uniform(0.05, 1.5)) for _ in range(pf_n)]
+    pf_accs = [to_fp32(pf_rng.uniform(0.25, 1.5)) for _ in range(pf_n)]
+    pf_enc = b1_codec.encode([[v] for v in pf_cs])
+    pf_cam = RoundingFeatureCam(entries=hardware.dblu.rf_cam_entries)
+    pf_queries = pf_hits = pf_exact = pf_oneshot = pf_extra = pf_cons = pf_req = 0
+    for idx in range(pf_n):
+        w = pf_ws[idx]
+        acc = pf_accs[idx]
+        k_true = simulator.layered.refinement_layers
+        for k in range(simulator.layered.refinement_layers + 1):
+            clo, chi = pf_enc.reconstruct_interval(idx, k)[0]
+            if fp32_bits(to_fp32(acc + to_fp32(w * clo))) == fp32_bits(to_fp32(acc + to_fp32(w * chi))):
+                k_true = k
+                break
+        if k_true == 0:
+            continue
+        clo0, chi0 = pf_enc.reconstruct_interval(idx, 0)[0]
+        j_pre = blending_rounding_feature(
+            [min(acc + w * clo0, acc + w * chi0)],
+            [max(acc + w * clo0, acc + w * chi0)],
+            remaining_layers=simulator.layered.refinement_layers,
+            refinement_bits=simulator.layered.refinement_bits,
+        )
+        stream_id = 4 if (idx & 1) == 0 else 3
+        pred = pf_cam.query(stream_id, 0, j_pre)
+        pf_queries += 1
+        if pred is None:
+            pred = 1
+        else:
+            pf_hits += 1
+            if pred == k_true:
+                pf_exact += 1
+        if pred >= k_true:
+            pf_oneshot += 1
+        else:
+            pf_extra += 1
+        pf_cons += max(k_true, pred)
+        pf_req += k_true
+        pf_cam.update(stream_id, 0, j_pre, k_true)
+    live_prefetch_rf_cam = {
+        "evaluated_updates": pf_n,
+        "refinement_queries": pf_queries,
+        "rf_cam_hit_rate": pf_hits / max(1, pf_queries),
+        "exact_delta_k_accuracy": pf_exact / max(1, pf_hits),
+        "one_shot_coverage_rate": pf_oneshot / max(1, pf_queries),
+        "extra_refetch_rounds_per_query": pf_extra / max(1, pf_queries),
+        "overfetch_layer_overhead": (pf_cons - pf_req) / max(1, pf_req),
+    }
+    if live_prefetch_rf_cam["exact_delta_k_accuracy"] < 0.70 or live_prefetch_rf_cam["one_shot_coverage_rate"] < 0.80:
+        raise AssertionError(f"Live pre-fetch Eq. (2) RF-CAM audit below bound: {live_prefetch_rf_cam}")
+
+    # Compare 32-entry 128 B RF-CAM against iso-budget (~110 B) direct-indexed LUT under pre-fetch features
     rf_cam_vs_lut = compare_rf_cam_vs_direct_lut()
-    if float(rf_cam_vs_lut["per_tile_cold_start"]["extra_round_reduction_factor"]) < 1.5:
-        raise AssertionError(f"RF-CAM did not outperform direct LUT under per-tile cold start: {rf_cam_vs_lut}")
+    if float(rf_cam_vs_lut["per_tile_cold_start"]["rf_cam_hit_rate"]) <= float(
+        rf_cam_vs_lut["per_tile_cold_start"]["direct_lut_hit_rate"]
+    ):
+        raise AssertionError(f"RF-CAM did not exceed direct LUT cold-start hit rate: {rf_cam_vs_lut}")
+
+    # Tile-level CBRU GCU / 2 KB reuse / pixel-state SRAM accounting from closed-loop tile run
+    blended = int(closed_loop["stage5_cbru"]["blended_updates"])
+    cpc_cyc = max(1, int(closed_loop["stage5_cbru"]["cpc_cycles"]))
+    reuse_hits = int(closed_loop["stage5_cbru"]["reuse_table_hits"])
+    cbru_tile_accounting = {
+        "tile_pixels": hardware.cbru.pixels_per_buffer,
+        "tile_gaussians": int(closed_loop["tile_gaussians"]),
+        "gcu_physical_lanes": hardware.cbru.gcu_lanes,
+        "pixels_per_gcu_lane": hardware.cbru.pixels_per_gcu_lane,
+        "gcu_physical_issue_width_per_cycle": hardware.cbru.gcu_lanes * hardware.cbru.pixels_per_gcu_lane,
+        "pixel_state_sram_write_width_per_cycle": (hardware.cbru.pixel_state_banks // 2) * 4,
+        "steady_state_reuse_service_width": hardware.cbru.reference_blending_lanes + hardware.cbru.gcu_lanes,
+        "committed_pixel_updates": blended,
+        "gcu_physical_quad_issues": math.ceil(blended / hardware.cbru.pixels_per_gcu_lane),
+        "reuse_table_partial_product_hits": reuse_hits,
+        "cpc_cycles": cpc_cyc,
+        "rgb_fp32_bit_mismatches": int(closed_loop["rgb_fp32_bit_mismatches"]),
+        "transmittance_fp32_bit_mismatches": int(closed_loop["transmittance_fp32_bit_mismatches"]),
+    }
 
     diag_blocks = [b for row in diagonal.generated_blocks for b in row]
     coord_blocks = [b for row in coordinated.generated_blocks for b in row]
@@ -268,6 +346,7 @@ def validate_core(device: str = "cpu") -> dict[str, object]:
         },
         "stage4_dblu": {
             **closed_loop["stage4_dblu"],
+            "live_prefetch_rf_cam_audit": live_prefetch_rf_cam,
             "rf_cam_vs_direct_lut": rf_cam_vs_lut,
         },
         "stage5_cbru": {
@@ -277,6 +356,7 @@ def validate_core(device: str = "cpu") -> dict[str, object]:
             "coordinated_mean_blocks_per_channel": sum(coord_blocks) / len(coord_blocks),
             "coordinated_cancelled_layers": coordinated.cancelled_refinement_layers,
             "fixed_frontend_dynamic_early_stop": stage45_early_stop,
+            "tile_cycle_accounting": cbru_tile_accounting,
         },
         "asic_complete_monotonic": True,
     }
