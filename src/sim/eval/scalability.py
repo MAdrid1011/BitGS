@@ -33,8 +33,8 @@ DEFAULT_GROUP = 16
 DEFAULT_REFINEMENT_BITS = 4
 TARGET_BITS = 24
 INITIAL_BITS = 8
-SHARED_BASE_BITS = 32
-SHARED_EXPONENT_BITS = 8
+GROUP_HEADER_BITS = 10
+SHARED_REFINEMENT_EXPONENT_BITS = 0
 
 GTU_SCALAR_STREAMS = 3 + 3 + 4 + 1 + 3 * 16
 RESOLUTIONS = (("native", None), ("1080p", 1080), ("2K", 1440), ("4K", 2160))
@@ -258,9 +258,20 @@ def evaluate_sensitivity_studies(
             pool.map(_replay_sens_point_task, [(pt, prepared) for pt in unique_pts])
         )
 
+    layered_cfg = evaluation["resolved_configuration"]["simulator"]["layered"]
+    delta_by_scene = {str(k): float(v) for k, v in layered_cfg["exponent_delta_bits_by_scene"].items()}
+    delta_by_group = {
+        str(g): {str(k): float(v) for k, v in scenes.items()}
+        for g, scenes in layered_cfg.get("exponent_delta_bits_by_group_size", {}).items()
+    }
+
+    def _init_bits_for(scene: str, group: int) -> float:
+        by_g = delta_by_group.get(str(group), {})
+        delta = by_g.get(scene, delta_by_scene[scene])
+        return INITIAL_BITS + GROUP_HEADER_BITS / float(group) + delta
+
     default_pt = points["default"]
     default_replay = replay_cache[default_pt]
-    default_init_bits = INITIAL_BITS + (SHARED_BASE_BITS + SHARED_EXPONENT_BITS) / DEFAULT_GROUP
 
     byte_parts: dict[tuple[str, int], tuple[float, float]] = {}
     for key in logical:
@@ -322,7 +333,7 @@ def evaluate_sensitivity_studies(
                 cyc[key] = int(base[key]["throughput_cycles"])
                 continue
             fixed_b, attr_b = byte_parts[key]
-            init_b = attr_b * default_init_bits / 32.0
+            init_b = attr_b * _init_bits_for(key[0], DEFAULT_GROUP) / 32.0
             def_ref_b = float(base[key]["dblu_logical_bytes"]) - fixed_b - init_b
             ratio = rep[key].consumed_layer_sum / max(1, default_replay[key].consumed_layer_sum)
             cyc[key] = tput_cyc(base[key], {"dblu": dblu_cyc(fixed_b + init_b + def_ref_b * ratio)})
@@ -352,7 +363,7 @@ def evaluate_sensitivity_studies(
                 cyc[key] = int(base[key]["throughput_cycles"])
                 continue
             fixed_b, attr_b = byte_parts[key]
-            init_b = attr_b * default_init_bits / 32.0
+            init_b = attr_b * _init_bits_for(key[0], DEFAULT_GROUP) / 32.0
             def_ref_b = float(base[key]["dblu_logical_bytes"]) - fixed_b - init_b
             vfill = _physical_fill_rate(default_rbg_util[key[0]], entries, DEFAULT_GROUP, DEFAULT_REFINEMENT_BITS)
             lbytes = fixed_b + init_b + def_ref_b * (default_rbg_util[key[0]] / vfill)
@@ -392,13 +403,13 @@ def evaluate_sensitivity_studies(
                 lbytes_map[key] = float(base[key]["dblu_logical_bytes"])
                 continue
             fixed_b, attr_b = byte_parts[key]
-            init_bits = INITIAL_BITS + (SHARED_BASE_BITS + SHARED_EXPONENT_BITS) / group
+            init_bits = _init_bits_for(key[0], group)
             init_b = attr_b * init_bits / 32.0
-            def_init_b = attr_b * default_init_bits / 32.0
+            def_init_b = attr_b * _init_bits_for(key[0], DEFAULT_GROUP) / 32.0
             def_ref_b = float(base[key]["dblu_logical_bytes"]) - fixed_b - def_init_b
-            v_ref_bits = rep[key].consumed_layer_sum * (bits + SHARED_EXPONENT_BITS / group)
+            v_ref_bits = rep[key].consumed_layer_sum * (bits + SHARED_REFINEMENT_EXPONENT_BITS / group)
             d_ref_bits = default_replay[key].consumed_layer_sum * (
-                DEFAULT_REFINEMENT_BITS + SHARED_EXPONENT_BITS / DEFAULT_GROUP
+                DEFAULT_REFINEMENT_BITS + SHARED_REFINEMENT_EXPONENT_BITS / DEFAULT_GROUP
             )
             vfill = _physical_fill_rate(default_rbg_util[key[0]], pt.window_entries, group, bits)
             ref_ratio = (v_ref_bits / d_ref_bits) * (default_rbg_util[key[0]] / vfill)

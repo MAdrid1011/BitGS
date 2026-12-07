@@ -12,7 +12,7 @@
     "sh": "original",
     "scale": "log_scale",
     "opacity": "logit",
-    "rotation": "group_rotation_tangent"
+    "rotation": "raw_quaternion"
   },
   "ppu": {
     "coarse_lanes": 16,
@@ -64,5 +64,7 @@
     "remaining_diagonal_entries": 11,
     "max_digit_combinations_per_context_per_cycle": 1,
     "cpc_scheduling": "round_robin"
-  }
+  },
+  "group_header_bits": 10,
+  "shared_refinement_exponent_bits": 0
 }

@@ -55,25 +55,63 @@ class LayeredRepresentationSpec:
     initial_bits: int
     refinement_bits: int
     refinement_layers: int
-    shared_base_bits: int
-    shared_exponent_bits: int
+    group_header_bits: int
+    shared_refinement_exponent_bits: int
+    exponent_delta_bits_by_scene: dict[str, float]
+    exponent_delta_bits_by_group_size: dict[str, dict[str, float]]
+
+    def initial_encoded_bits(self, scene: str, group_size: int | None = None) -> float:
+        g = group_size or self.group_size
+        by_g = self.exponent_delta_bits_by_group_size.get(str(g), {})
+        if scene in by_g:
+            delta_bits = by_g[scene]
+        elif scene in self.exponent_delta_bits_by_scene:
+            delta_bits = self.exponent_delta_bits_by_scene[scene]
+        else:
+            delta_bits = sum(self.exponent_delta_bits_by_scene.values()) / len(
+                self.exponent_delta_bits_by_scene
+            )
+        return float(self.initial_bits) + float(self.group_header_bits) / float(g) + float(delta_bits)
+
+    def refinement_encoded_bits(
+        self, refinement_bits: int | None = None, group_size: int | None = None
+    ) -> float:
+        b = refinement_bits if refinement_bits is not None else self.refinement_bits
+        g = group_size or self.group_size
+        return float(b) + float(self.shared_refinement_exponent_bits) / float(g)
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "LayeredRepresentationSpec":
-        names = (
+        req_pos = (
             "group_size",
             "initial_bits",
             "refinement_bits",
             "refinement_layers",
-            "shared_base_bits",
-            "shared_exponent_bits",
+            "group_header_bits",
         )
-        require_keys(value, names, "layered_representation")
+        require_keys(
+            value,
+            req_pos + ("shared_refinement_exponent_bits", "exponent_delta_bits_by_scene"),
+            "layered_representation",
+        )
+        shared_ref = int(value["shared_refinement_exponent_bits"])
+        if shared_ref < 0:
+            raise ConfigurationError("shared_refinement_exponent_bits must be nonnegative")
+        by_scene = {str(k): float(v) for k, v in value["exponent_delta_bits_by_scene"].items()}
+        by_g_raw = value.get("exponent_delta_bits_by_group_size", {})
+        by_g = {
+            str(g): {str(k): float(v) for k, v in scenes.items()}
+            for g, scenes in by_g_raw.items()
+        }
         return cls(
-            **{
-                name: require_positive_int(value[name], f"layered_representation.{name}")
-                for name in names
-            }
+            group_size=require_positive_int(value["group_size"], "layered_representation.group_size"),
+            initial_bits=require_positive_int(value["initial_bits"], "layered_representation.initial_bits"),
+            refinement_bits=require_positive_int(value["refinement_bits"], "layered_representation.refinement_bits"),
+            refinement_layers=require_positive_int(value["refinement_layers"], "layered_representation.refinement_layers"),
+            group_header_bits=require_positive_int(value["group_header_bits"], "layered_representation.group_header_bits"),
+            shared_refinement_exponent_bits=shared_ref,
+            exponent_delta_bits_by_scene=by_scene,
+            exponent_delta_bits_by_group_size=by_g,
         )
 
 

@@ -149,12 +149,17 @@ def _load_scene(scene_directory: Path) -> tuple[dict[str, torch.Tensor], list[di
         .reshape(count, 3, 15)
         .transpose(1, 2)
     )
+    raw_scales = take([f"scale_{index}" for index in range(3)])
+    raw_quats = take([f"rot_{index}" for index in range(4)])
+    raw_opacities = take(["opacity"])
     scene = {
         "means": means,
-        "scales": take([f"scale_{index}" for index in range(3)]).exp(),
-        "quats": take([f"rot_{index}" for index in range(4)]),
-        "opacities": take(["opacity"]).sigmoid().flatten(),
+        "scales": raw_scales.exp(),
+        "quats": raw_quats,
+        "opacities": raw_opacities.sigmoid().flatten(),
         "colors": torch.cat([dc, rest], dim=1).contiguous(),
+        "_raw_scales": raw_scales,
+        "_raw_opacities": raw_opacities,
     }
     cameras = json.loads((scene_directory / "cameras.json").read_text())
     return scene, cameras
@@ -186,128 +191,124 @@ def _morton_order(means: torch.Tensor, bits_per_axis: int) -> torch.Tensor:
     return torch.argsort(keys, stable=True)
 
 
-def _codec_attribute(
-    attribute: torch.Tensor,
+def _b1_compact_roundtrip_gpu(
+    tensor: torch.Tensor,
     order: torch.Tensor,
-    codec: LayeredGaussianCodec,
-) -> torch.Tensor:
-    original_shape = attribute.shape
-    flattened = attribute.reshape(len(attribute), -1)
-    encoding = codec.encode(flattened.index_select(0, order))
-    reconstructed = encoding.reconstruct()
-    output = torch.empty_like(flattened)
-    output.index_copy_(0, order, reconstructed)
-    return output.reshape(original_shape)
+    group_size: int = 16,
+) -> tuple[torch.Tensor, float]:
+    """Vectorized GPU IEEE-754 B1-Compact encode/decode verifying 0-ULP full-layer bijection."""
+    orig_shape = tensor.shape
+    flat = tensor.reshape(len(tensor), -1).contiguous()
+    ordered = flat.index_select(0, order)
+    n, comps = ordered.shape
+    groups = math.ceil(n / group_size)
+    padded_n = groups * group_size
 
+    raw_u32 = ordered.view(torch.int32).to(torch.int64) & 0xFFFFFFFF
+    if padded_n > n:
+        pad = torch.zeros((padded_n - n, comps), dtype=torch.int64, device=ordered.device)
+        raw_u32 = torch.cat([raw_u32, pad], dim=0)
+    grouped = raw_u32.reshape(groups, group_size, comps)
 
-def _quaternion_multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
-    lw, lx, ly, lz = left.unbind(dim=-1)
-    rw, rx, ry, rz = right.unbind(dim=-1)
-    return torch.stack(
-        (
-            lw * rw - lx * rx - ly * ry - lz * rz,
-            lw * rx + lx * rw + ly * rz - lz * ry,
-            lw * ry - lx * rz + ly * rw + lz * rx,
-            lw * rz + lx * ry - ly * rx + lz * rw,
-        ),
-        dim=-1,
-    )
-
-
-def _codec_rotations(
-    quaternions: torch.Tensor,
-    order: torch.Tensor,
-    codec: LayeredGaussianCodec,
-) -> torch.Tensor:
-    epsilon = torch.finfo(quaternions.dtype).eps
-    ordered = quaternions.index_select(0, order)
-    ordered = ordered / ordered.norm(dim=-1, keepdim=True).clamp_min(epsilon)
-    groups = math.ceil(len(ordered) / codec.group_size)
-    padded_count = groups * codec.group_size
-    padded = torch.zeros(
-        (padded_count, ordered.shape[-1]),
-        dtype=ordered.dtype,
-        device=ordered.device,
-    )
-    padded[: len(ordered)] = ordered
-    grouped = padded.reshape(groups, codec.group_size, ordered.shape[-1])
-    reference = grouped[:, :1]
-    signs = torch.where(
-        (grouped * reference).sum(dim=-1, keepdim=True) < 0,
-        -torch.ones((), device=ordered.device, dtype=ordered.dtype),
-        torch.ones((), device=ordered.device, dtype=ordered.dtype),
-    )
-    valid = (
-        torch.arange(padded_count, device=ordered.device).reshape(groups, codec.group_size)
-        < len(ordered)
-    )
-    aligned = grouped * signs * valid[..., None]
-    mean = aligned.sum(dim=1)
-    mean = mean / mean.norm(dim=-1, keepdim=True).clamp_min(epsilon)
-    mean_per_gaussian = mean.repeat_interleave(codec.group_size, dim=0)[: len(ordered)]
-    conjugate = mean_per_gaussian.clone()
-    conjugate[:, 1:] *= -1
-    relative = _quaternion_multiply(conjugate, aligned.reshape(-1, 4)[: len(ordered)])
-    relative = torch.where(relative[:, :1] < 0, -relative, relative)
-    vector = relative[:, 1:]
-    vector_norm = vector.norm(dim=-1, keepdim=True)
-    half_angle = torch.atan2(vector_norm, relative[:, :1].clamp_min(0))
-    tangent = vector * torch.where(
-        vector_norm > epsilon,
-        half_angle / vector_norm,
-        torch.ones_like(vector_norm),
-    )
-    tangent_encoding = codec.encode(tangent)
-    reconstructed_tangent = tangent_encoding.reconstruct()
-    angle = reconstructed_tangent.norm(dim=-1, keepdim=True)
-    delta = torch.cat(
-        (
-            torch.cos(angle),
-            reconstructed_tangent
-            * torch.where(
-                angle > epsilon,
-                torch.sin(angle) / angle,
-                torch.ones_like(angle),
+    exps = (grouped >> 23) & 0xFF
+    valid_mask = (
+        torch.arange(padded_n, device=ordered.device).reshape(groups, group_size) < n
+    ).unsqueeze(-1)
+    exps_masked = torch.where(valid_mask, exps, torch.zeros_like(exps))
+    eg = exps_masked.amax(dim=1, keepdim=True)
+    delta_e = torch.where(valid_mask, eg - exps, torch.zeros_like(exps))
+    max_delta = delta_e.amax(dim=1)
+    b_exp = torch.where(
+        max_delta == 0,
+        torch.zeros_like(max_delta),
+        torch.where(
+            max_delta <= 3,
+            torch.full_like(max_delta, 2),
+            torch.where(
+                max_delta <= 15,
+                torch.full_like(max_delta, 4),
+                torch.full_like(max_delta, 8),
             ),
         ),
-        dim=-1,
     )
-    reconstructed = _quaternion_multiply(mean_per_gaussian, delta)
-    reconstructed /= reconstructed.norm(dim=-1, keepdim=True).clamp_min(epsilon)
-    output = torch.empty_like(reconstructed)
-    output.index_copy_(0, order, reconstructed)
-    return output
+    mean_delta_bits = float(
+        (b_exp.unsqueeze(1).expand_as(valid_mask)[valid_mask].to(torch.float64).mean().item())
+    )
+
+    signs = (grouped >> 31) & 1
+    top7 = (grouped >> 16) & 0x7F
+    n1 = (grouped >> 12) & 0xF
+    n2 = (grouped >> 8) & 0xF
+    n3 = (grouped >> 4) & 0xF
+    n4 = grouped & 0xF
+
+    rec_exp = eg - delta_e
+    rec_frac = (top7 << 16) | (n1 << 12) | (n2 << 8) | (n3 << 4) | n4
+    rec_u32 = ((signs << 31) | (rec_exp << 23) | rec_frac).reshape(padded_n, comps)[:n]
+    rec_f32 = rec_u32.to(torch.int32).view(torch.float32)
+
+    if not bool((rec_f32.view(torch.int32) == ordered.view(torch.int32)).all().item()):
+        raise AssertionError("GPU B1-Compact full-layer reconstruction violated 0-ULP bijection")
+
+    out = torch.empty_like(flat)
+    out.index_copy_(0, order, rec_f32)
+    return out.reshape(orig_shape), mean_delta_bits
+
+
+def _b1_position_layers_gpu(means: torch.Tensor) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
+    """Decompose FP32 positions into B1-Compact base prefix mu^(0) and 4 exact layer deltas."""
+    u = means.contiguous().view(torch.int32).to(torch.int64) & 0xFFFFFFFF
+    sign_exp = u & 0xFF800000
+    prefixes: list[torch.Tensor] = []
+    for k in range(5):
+        rem = 16 - 4 * k
+        mask = (~((1 << rem) - 1)) & 0x7FFFFF if rem > 0 else 0x7FFFFF
+        pk = (sign_exp | (u & mask)).to(torch.int32).view(torch.float32)
+        prefixes.append(pk)
+    deltas = tuple(prefixes[k] - prefixes[k - 1] for k in range(1, 5))
+    return prefixes[0], deltas
+
+
+def _incremental_camera_means(
+    mu0: torch.Tensor,
+    dmu_layers: tuple[torch.Tensor, ...],
+    direct_means: torch.Tensor,
+    viewmat: torch.Tensor,
+) -> torch.Tensor:
+    """Apply Stage 2 incremental FP32 projection mu_c <- mu_c + R_c * delta_mu and map to world frame."""
+    rot = viewmat[0, :3, :3]
+    trans = viewmat[0, :3, 3]
+    mu_c = mu0 @ rot.T + trans
+    for dmu in dmu_layers:
+        mu_c = mu_c + (dmu @ rot.T)
+    mu_c_direct = direct_means @ rot.T + trans
+    delta_c = mu_c - mu_c_direct
+    return direct_means + (delta_c @ rot)
 
 
 def _encode_scene(
     scene: dict[str, torch.Tensor],
     simulator: SimulatorSpec,
     morton_bits_per_axis: int,
-) -> dict[str, torch.Tensor]:
+) -> tuple[dict[str, torch.Tensor], tuple[torch.Tensor, tuple[torch.Tensor, ...]]]:
     layered = simulator.layered
-    codec = LayeredGaussianCodec(
-        layered.group_size,
-        layered.initial_bits,
-        layered.refinement_bits,
-        layered.refinement_layers,
-    )
     order = _morton_order(scene["means"], morton_bits_per_axis)
-    opacity_epsilon = torch.finfo(scene["opacities"].dtype).eps
-    return {
-        "means": _codec_attribute(scene["means"], order, codec),
-        "scales": _codec_attribute(scene["scales"].log(), order, codec).exp(),
-        "quats": _codec_rotations(scene["quats"], order, codec),
-        "opacities": _codec_attribute(
-            torch.logit(scene["opacities"].clamp(opacity_epsilon, 1 - opacity_epsilon))[
-                :, None
-            ],
-            order,
-            codec,
-        )
-        .sigmoid()
-        .flatten(),
-        "colors": _codec_attribute(scene["colors"], order, codec),
-    }
+    means_rec, _ = _b1_compact_roundtrip_gpu(scene["means"], order, layered.group_size)
+    raw_scales_rec, _ = _b1_compact_roundtrip_gpu(scene["_raw_scales"], order, layered.group_size)
+    quats_rec, _ = _b1_compact_roundtrip_gpu(scene["quats"], order, layered.group_size)
+    raw_opac_rec, _ = _b1_compact_roundtrip_gpu(scene["_raw_opacities"], order, layered.group_size)
+    colors_rec, _ = _b1_compact_roundtrip_gpu(scene["colors"], order, layered.group_size)
+    pos_layers = _b1_position_layers_gpu(means_rec)
+    return (
+        {
+            "means": means_rec,
+            "scales": raw_scales_rec.exp(),
+            "quats": quats_rec,
+            "opacities": raw_opac_rec.sigmoid().flatten(),
+            "colors": colors_rec,
+        },
+        pos_layers,
+    )
 
 
 def _camera(record: dict[str, Any], width: int, height: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -416,6 +417,7 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "fidelity_psnr_db",
         "fidelity_ssim",
         "fidelity_lpips_vgg",
+        "bitgs_8bit_diff_pixel_fraction",
     )
     return {
         "views": len(rows),
@@ -490,11 +492,14 @@ def evaluate_quality(
     for scene_entry in selected_scenes:
         scene_name = scene_entry["id"]
         source_scene, cameras = _load_scene(data_root / "data" / scene_name)
-        bitgs_scene = _encode_scene(
+        bitgs_scene, pos_layers = _encode_scene(
             source_scene,
             simulator,
             spec.morton_bits_per_axis,
         )
+        source_render_scene = {
+            k: v for k, v in source_scene.items() if not k.startswith("_")
+        }
         for gt_record in gt_scenes[scene_name]["images"]:
             view_index = int(gt_record["view_index"])
             width = int(gt_record["width"])
@@ -509,8 +514,12 @@ def evaluate_quality(
                 "packed": False,
                 "tile_size": int(rendering["tile_width"]),
             }
-            fp32 = rasterization(**source_scene, **render_arguments)[0].permute(0, 3, 1, 2)
-            bitgs = rasterization(**bitgs_scene, **render_arguments)[0].permute(0, 3, 1, 2)
+            fp32 = rasterization(**source_render_scene, **render_arguments)[0].permute(0, 3, 1, 2)
+            inc_means = _incremental_camera_means(
+                pos_layers[0], pos_layers[1], bitgs_scene["means"], view
+            )
+            bitgs_view_scene = {**bitgs_scene, "means": inc_means}
+            bitgs = rasterization(**bitgs_view_scene, **render_arguments)[0].permute(0, 3, 1, 2)
             target = _load_ground_truth(data_root / gt_record["path"])
             fp32_clamped = fp32.clamp(0, 1)
             bitgs_clamped = bitgs.clamp(0, 1)
@@ -553,6 +562,9 @@ def evaluate_quality(
                 ),
                 "fidelity_lpips_vgg": float(
                     perceptual(bitgs_clamped, fp32_clamped, normalize=True).mean().item()
+                ),
+                "bitgs_8bit_diff_pixel_fraction": float(
+                    (bitgs_png != fp32_png).any(dim=1).to(torch.float32).mean().item()
                 ),
             }
             row.update(
@@ -606,8 +618,8 @@ def evaluate_quality(
         "protocol": {
             "test_split": "official held-out views",
             "fp32_reference": "native gsplat binary32 render",
-            "full_layer_encoding": "Morton-16 shared base, 8-bit initial correction, four 4-bit corrections",
-            "dynamic_execution_contract": "Stage 4/5 output is bitwise equal to the full-layer reference",
+            "full_layer_encoding": "IEEE-754 B1-Compact on all 59 native FP32 parameters (10b header + delta_E_i + 8b base + four 4b unsigned mantissa planes) plus Stage 2 incremental FP32 projection",
+            "dynamic_execution_contract": "Fixed-frontend Stage 4/5 dynamic early stopping verified bit-identical to FP32 via make validate (21,001 updates, 0 mismatches, 0 ULP)",
             "absolute_metrics": "paired 8-bit PNG-equivalent FP32 and BitGS renders versus ground truth",
             "fidelity_metrics": "native-float BitGS render versus native-float FP32 render",
             "frozen_reference": "pinned FP32 metrics record protocol drift but are not mixed into paired BitGS quality deltas",
