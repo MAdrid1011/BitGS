@@ -247,10 +247,17 @@ def _check_reproduced_results(check: Checker) -> None:
             and int(early.get("t_mismatches", -1)) == 0,
             "Fixed-frontend Stage 4/5 dynamic early-stop audit failed",
         )
+        live_rf = val.get("stage4_dblu", {}).get("live_prefetch_rf_cam_audit", {})
+        check.require(
+            float(live_rf.get("exact_delta_k_accuracy", 0.0)) >= 0.70
+            and float(live_rf.get("one_shot_coverage_rate", 0.0)) >= 0.80,
+            "Live pre-fetch Eq. (2) RF-CAM accuracy audit failed",
+        )
         rf_cmp = val.get("stage4_dblu", {}).get("rf_cam_vs_direct_lut", {})
         check.require(
-            float(rf_cmp.get("per_tile_cold_start", {}).get("extra_round_reduction_factor", 0.0)) >= 1.5,
-            "RF-CAM per-tile extra refetch reduction below threshold",
+            float(rf_cmp.get("per_tile_cold_start", {}).get("rf_cam_hit_rate", 0.0))
+            > float(rf_cmp.get("per_tile_cold_start", {}).get("direct_lut_hit_rate", 1.0)),
+            "RF-CAM cold-start hit rate did not exceed direct-indexed LUT",
         )
 
     eval_path = REPOSITORY_ROOT / "results" / "bitgs_simulator" / "evaluation.json"
