@@ -104,6 +104,7 @@ final class DynamicBitLevelLoadingUnit(parameters: BitGSParameters) extends Modu
     val entries = Mem(entryCount, UInt(storedEntryBits.W))
     val validMask = RegInit(0.U(entryCount.W))
     val recentMask = RegInit(0.U(entryCount.W))
+    val confidence = RegInit(VecInit(Seq.fill(entryCount)(1.U(2.W))))
     val replacementPointer = RegInit(0.U(indexBits.W))
     val queryTouchValid = RegInit(false.B)
     val queryTouchIndex = Reg(UInt(indexBits.W))
@@ -267,13 +268,33 @@ final class DynamicBitLevelLoadingUnit(parameters: BitGSParameters) extends Modu
     )
     recentMask := afterUpdate
 
+    val existingEntry = entries(exactIndex)
+    val existingDelta = existingEntry(Entry.DeltaHigh, Entry.DeltaLow)
+    val existingConf = confidence(exactIndex)
+    val sameDelta = io.update.bits.actualAdditionalLayers === existingDelta
+    val nextDelta = Mux(
+      hasExactMatch,
+      Mux(sameDelta || existingConf > 0.U, existingDelta, io.update.bits.actualAdditionalLayers),
+      io.update.bits.actualAdditionalLayers,
+    )
+    val nextConf = Mux(
+      hasExactMatch,
+      Mux(
+        sameDelta,
+        Mux(existingConf === 3.U, 3.U, existingConf + 1.U),
+        Mux(existingConf > 0.U, existingConf - 1.U, 1.U),
+      ),
+      1.U(2.W),
+    )
+
     when(io.update.fire) {
       entries.write(updateIndex, Entry.pack(
         stream = io.update.bits.attributeStream,
         layer = io.update.bits.currentLayer,
-        delta = io.update.bits.actualAdditionalLayers,
+        delta = nextDelta,
         feature = updateFeature,
       ))
+      confidence(updateIndex) := nextConf
       validMask := validMask.bitSet(updateIndex, true.B)
       when(!hasExactMatch && !hasInvalidEntry) {
         replacementPointer := replacementPointer + 1.U
