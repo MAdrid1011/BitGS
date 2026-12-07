@@ -110,10 +110,13 @@ def data_path(*parts: str) -> Path:
 
 
 def lpddr5_effective_timing(hardware: dict[str, Any]) -> tuple[float, int]:
-    """Return (effective_bandwidth_bytes_per_s, cold_latency_cycles) from Ramulator 2.0 when available."""
+    """Return (bandwidth_bytes_per_s, cold_latency_cycles) matching DBLU's LPDDR5-6400 timing mode."""
+    import os
+
     dram = hardware["dram"]
+    mode = os.environ.get("BITGS_DRAM_TIMING", "matched").strip().lower()
     profile_path = ARTIFACT_ROOT / "results" / "bitgs_rtl" / "lpddr5_cosim.json"
-    if profile_path.is_file():
+    if mode == "ramulator_eff" and profile_path.is_file():
         profile = read_json(profile_path)
         eff_bw = float(profile.get("effective_bandwidth_gb_s", 0.0)) * 1.0e9
         if eff_bw > 0.0:

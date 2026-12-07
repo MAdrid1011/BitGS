@@ -118,7 +118,7 @@ def evaluate_rendering_quality(output_dir: Path) -> list[dict[str, Any]]:
             fid_min_psnr = ""
             fid_ssim = ""
             fid_lpips = ""
-            source = "fp32_reference_bit_exact_contract"
+            source = "fp32_reference_pending_cuda_quality"
         rows.append(
             {
                 "scene": DISPLAY_NAMES[scene],

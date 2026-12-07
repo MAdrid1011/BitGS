@@ -4,12 +4,16 @@ import math
 import random
 
 from .config import SimulatorSpec
+from .eval.dbl_cbr_analysis import compare_rf_cam_vs_direct_lut
 from .functional import (
     CameraModel,
     LayeredGaussianCodec,
+    bits_to_fp32,
     contribution_aware_diagonal_fma,
     coordinated_loading_diagonal_fma,
     fp32_bits,
+    to_fp32,
+    verify_stage45_dynamic_early_stop,
 )
 from .rtl import BitGSTop, HardwareSpec
 from .rtl.qisu import HeapIntervalRecord
@@ -191,12 +195,69 @@ def validate_core(device: str = "cpu") -> dict[str, object]:
         ):
             raise AssertionError(f"full BitGS ASIC is slower than {weaker}")
 
+    # Verify Stage 1 B1-Compact 0-ULP IEEE-754 bijection (normals, subnormals, +-0.0, 1-ULP adjacent)
+    b1_test_vals = [
+        bits_to_fp32(0x3F22D0E5),
+        bits_to_fp32(0x3F22D0E4),
+        bits_to_fp32(0x00000000),
+        bits_to_fp32(0x80000000),
+        bits_to_fp32(0x00000001),
+        bits_to_fp32(0x80000001),
+        bits_to_fp32(0x007FFFFF),
+        bits_to_fp32(0x3F800000),
+        bits_to_fp32(0xBF800000),
+    ] + [to_fp32(rng.uniform(-100.0, 100.0)) for _ in range(247)]
+    b1_codec = LayeredGaussianCodec(
+        group_size=simulator.layered.group_size,
+        initial_bits=simulator.layered.initial_bits,
+        refinement_bits=simulator.layered.refinement_bits,
+        refinement_layers=simulator.layered.refinement_layers,
+    )
+    b1_enc = b1_codec.encode([[v] for v in b1_test_vals])
+    b1_bit_mismatches = 0
+    b1_interval_violations = 0
+    for idx, orig in enumerate(b1_test_vals):
+        recon = b1_enc.reconstruct_gaussian(idx, simulator.layered.refinement_layers)[0]
+        if fp32_bits(recon) != fp32_bits(orig):
+            b1_bit_mismatches += 1
+        for k in range(simulator.layered.refinement_layers + 1):
+            lo, hi = b1_enc.reconstruct_interval(idx, k)[0]
+            if not (lo <= orig <= hi):
+                b1_interval_violations += 1
+    if b1_bit_mismatches != 0 or b1_interval_violations != 0:
+        raise AssertionError(
+            f"B1-Compact bijection/interval check failed: bit_mismatches={b1_bit_mismatches}, "
+            f"interval_violations={b1_interval_violations}"
+        )
+
+    # Verify fixed-frontend Stage 4/5 dynamic early-stopping equivalence (21,001 updates)
+    stage45_early_stop = verify_stage45_dynamic_early_stop()
+    if (
+        int(stage45_early_stop["accept_mismatches"]) != 0
+        or int(stage45_early_stop["rgb_mismatches"]) != 0
+        or int(stage45_early_stop["t_mismatches"]) != 0
+        or int(stage45_early_stop["max_ulp"]) != 0
+    ):
+        raise AssertionError(f"Stage 4/5 dynamic early-stop mismatch: {stage45_early_stop}")
+    if int(stage45_early_stop["early_stopped_channels"]) <= 0:
+        raise AssertionError("Stage 4/5 dynamic early-stop check did not trigger early stops")
+
+    # Compare 32-entry 128 B RF-CAM against iso-budget (~110 B) direct-indexed LUT
+    rf_cam_vs_lut = compare_rf_cam_vs_direct_lut()
+    if float(rf_cam_vs_lut["per_tile_cold_start"]["extra_round_reduction_factor"]) < 1.5:
+        raise AssertionError(f"RF-CAM did not outperform direct LUT under per-tile cold start: {rf_cam_vs_lut}")
+
     diag_blocks = [b for row in diagonal.generated_blocks for b in row]
     coord_blocks = [b for row in coordinated.generated_blocks for b in row]
     return {
         "views": workload.view_count,
         "closed_loop_pipeline": closed_loop,
-        "stage1_gtu": closed_loop["stage1_gtu"],
+        "stage1_gtu": {
+            **closed_loop["stage1_gtu"],
+            "b1_compact_tested_scalars": len(b1_test_vals),
+            "b1_compact_bit_mismatches": b1_bit_mismatches,
+            "b1_compact_interval_violations": b1_interval_violations,
+        },
         "stage2_ppu": closed_loop["stage2_ppu"],
         "stage3_qisu": {
             **closed_loop["stage3_qisu"],
@@ -205,13 +266,17 @@ def validate_core(device: str = "cpu") -> dict[str, object]:
             "dram_spill_reads": spill_qisu["dram_spill_reads"],
             "dram_spill_writes": spill_qisu["dram_spill_writes"],
         },
-        "stage4_dblu": closed_loop["stage4_dblu"],
+        "stage4_dblu": {
+            **closed_loop["stage4_dblu"],
+            "rf_cam_vs_direct_lut": rf_cam_vs_lut,
+        },
         "stage5_cbru": {
             **closed_loop["stage5_cbru"],
             "tile_fp32_bit_mismatches": closed_loop["rgb_fp32_bit_mismatches"],
             "diagonal_mean_blocks_per_channel": sum(diag_blocks) / len(diag_blocks),
             "coordinated_mean_blocks_per_channel": sum(coord_blocks) / len(coord_blocks),
             "coordinated_cancelled_layers": coordinated.cancelled_refinement_layers,
+            "fixed_frontend_dynamic_early_stop": stage45_early_stop,
         },
         "asic_complete_monotonic": True,
     }

@@ -165,10 +165,6 @@ class WorkloadRepository:
 
         layered = self.spec.layered
         result: dict[str, tuple[int, float]] = {}
-        shared_initial_bits = (
-            layered.shared_base_bits + layered.shared_exponent_bits
-        ) / layered.group_size
-        shared_refinement_bits = layered.shared_exponent_bits / layered.group_size
         for scene, target_quality in full_quality.items():
             curve = quality_curves[scene]
             envelope = -float("inf")
@@ -184,9 +180,8 @@ class WorkloadRepository:
                 (remaining_bits + layered.refinement_bits - 1) // layered.refinement_bits,
             )
             encoded_bits = (
-                layered.initial_bits
-                + shared_initial_bits
-                + refinement_layers * (layered.refinement_bits + shared_refinement_bits)
+                layered.initial_encoded_bits(scene)
+                + refinement_layers * layered.refinement_encoded_bits()
             )
             result[scene] = (refinement_layers, encoded_bits)
         self._layer_profiles = result
@@ -302,15 +297,10 @@ class WorkloadRepository:
         layered_attribute_bits = [layer_profiles[key[0]][1] for key in keys]
 
         layered = self.spec.layered
-        shared_initial_bits = (
-            layered.shared_base_bits + layered.shared_exponent_bits
-        ) / layered.group_size
-        shared_refinement_bits = layered.shared_exponent_bits / layered.group_size
+        ref_bits = layered.refinement_encoded_bits()
         coordinated_attribute_bits = [
-            layered.initial_bits
-            + shared_initial_bits
-            + al * (layered.refinement_bits + shared_refinement_bits)
-            for al in coordinated_attribute_layers_avg
+            layered.initial_encoded_bits(key[0]) + al * ref_bits
+            for key, al in zip(keys, coordinated_attribute_layers_avg, strict=True)
         ]
 
         progressive_total_bytes = col_float("progressive_modeled_read_bytes", progressive)

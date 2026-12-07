@@ -36,8 +36,9 @@ class ReplayConfig:
     group_size: int
     initial_bits: int
     refinement_bits: int
-    shared_initial_bits: float
+    group_header_bits: int
     shared_refinement_bits: float
+    exponent_delta_bits_by_scene: dict[str, float]
     cam_entries: int
     rrm_entries: int
     burst_entries: int
@@ -46,9 +47,13 @@ class ReplayConfig:
     blocks_per_burst: int
     refinement_layers: int
 
-    @property
-    def initial_read_bits(self) -> float:
-        return self.initial_bits + self.shared_initial_bits
+    def initial_read_bits_for(self, scene: str) -> float:
+        delta = self.exponent_delta_bits_by_scene.get(
+            scene,
+            sum(self.exponent_delta_bits_by_scene.values())
+            / max(1, len(self.exponent_delta_bits_by_scene)),
+        )
+        return self.initial_bits + self.group_header_bits / float(self.group_size) + delta
 
     @property
     def refinement_read_bits(self) -> float:
@@ -68,11 +73,11 @@ def _load_replay_config(evaluation: dict[str, Any]) -> ReplayConfig:
         group_size=group_size,
         initial_bits=int(layered["initial_bits"]),
         refinement_bits=refinement_bits,
-        shared_initial_bits=(
-            int(layered["shared_base_bits"]) + int(layered["shared_exponent_bits"])
-        )
-        / group_size,
-        shared_refinement_bits=int(layered["shared_exponent_bits"]) / group_size,
+        group_header_bits=int(layered["group_header_bits"]),
+        shared_refinement_bits=int(layered["shared_refinement_exponent_bits"]) / float(group_size),
+        exponent_delta_bits_by_scene={
+            str(k): float(v) for k, v in layered["exponent_delta_bits_by_scene"].items()
+        },
         cam_entries=int(dblu["rf_cam_entries"]),
         rrm_entries=int(dblu["request_merge_entries"]),
         burst_entries=int(dblu["burst_assembly_entries"]),
@@ -246,11 +251,11 @@ def _replay_stage4_view(
         "actual_layer_sum": actual_layer_sum,
         "analytic_layer_sum": analytic_layer_sum,
         "bitgs_layer_sum": bitgs_layer_sum,
-        "actual_average_bits": config.initial_read_bits
+        "actual_average_bits": config.initial_read_bits_for(key[0])
         + config.refinement_read_bits * actual_layer_sum / len(events),
-        "analytic_average_bits": config.initial_read_bits
+        "analytic_average_bits": config.initial_read_bits_for(key[0])
         + config.refinement_read_bits * analytic_layer_sum / len(events),
-        "bitgs_average_bits": config.initial_read_bits
+        "bitgs_average_bits": config.initial_read_bits_for(key[0])
         + config.refinement_read_bits * bitgs_layer_sum / len(events),
     }
 
@@ -561,6 +566,168 @@ def _diagonal_prefix_blocks(round_count: int, digits: int) -> int:
     return sum(min(d + 1, 2 * digits - 1 - d, digits) for d in range(round_count))
 
 
+def _simulate_cpc_packing_utilization(
+    view_rows: list[dict[str, str]],
+    hits_per_tile_dppa: float,
+    seed: int,
+    digits: int = 6,
+    window_size: int = 32,
+    groups: int = 6,
+) -> float:
+    """Cycle-level 32-context rotating-priority CPC packing utilization with per-tile drain."""
+    ctxs: list[list[int]] = []
+    for row in view_rows:
+        cnt = int(row["sampled_blend_updates"])
+        widths = (
+            (int(row["r_color_4bit_blocks"]), int(row["r_visibility_4bit_blocks"])),
+            (int(row["g_color_4bit_blocks"]), int(row["g_visibility_4bit_blocks"])),
+            (int(row["b_color_4bit_blocks"]), int(row["b_visibility_4bit_blocks"])),
+        )
+        rds = [0 if l == 0 else l + v - 1 for l, v in widths]
+        max_r = max(rds)
+        if max_r == 0:
+            continue
+        seq: list[int] = []
+        for d in range(max_r):
+            act = sum(1 for rv in rds if d < rv)
+            pairs = min(d + 1, 2 * digits - 1 - d, digits)
+            seq.extend([act] * pairs)
+        ctxs.extend([seq] * cnt)
+    if not ctxs:
+        return 1.0
+    rng = random.Random(seed)
+    rng.shuffle(ctxs)
+    chunk = max(48, min(512, int(round(hits_per_tile_dppa))))
+    sample = ctxs[: min(len(ctxs), max(chunk * 8, 2400))]
+    tot_useful = 0
+    tot_cycles = 0
+    pos = 0
+    while pos < len(sample):
+        batch = sample[pos : pos + chunk]
+        pos += chunk
+        win: list[list[Any]] = []
+        b_idx = 0
+        rot = 0
+        while b_idx < len(batch) or win:
+            while len(win) < window_size and b_idx < len(batch):
+                win.append([batch[b_idx], 0])
+                b_idx += 1
+            if not win:
+                break
+            order = [(rot + k) % len(win) for k in range(len(win))]
+            rot = (rot + 1) % max(1, len(win))
+            g3 = [i for i in order if win[i][0][win[i][1]] == 3]
+            g2 = [i for i in order if win[i][0][win[i][1]] == 2]
+            g1 = [i for i in order if win[i][0][win[i][1]] == 1]
+            chosen: list[int] = []
+            groups_left = groups
+            while groups_left > 0 and g3:
+                chosen.append(g3.pop(0))
+                groups_left -= 1
+            while groups_left > 0 and g2 and g1:
+                chosen.append(g2.pop(0))
+                chosen.append(g1.pop(0))
+                groups_left -= 1
+            while groups_left > 0 and len(g1) >= 3:
+                chosen.extend([g1.pop(0), g1.pop(0), g1.pop(0)])
+                groups_left -= 1
+            while groups_left > 0 and g2:
+                chosen.append(g2.pop(0))
+                groups_left -= 1
+            if groups_left > 0 and g1:
+                chosen.extend(g1[:3])
+                groups_left -= 1
+            cyc_useful = 0
+            done: set[int] = set()
+            for i in chosen:
+                seq, idx = win[i]
+                cyc_useful += seq[idx]
+                win[i][1] += 1
+                if win[i][1] >= len(seq):
+                    done.add(i)
+            tot_useful += cyc_useful
+            tot_cycles += 1
+            if done:
+                win = [w for j, w in enumerate(win) if j not in done]
+    return tot_useful / (tot_cycles * groups * 3.0)
+
+
+def compare_rf_cam_vs_direct_lut(
+    *,
+    scene: str = "bicycle",
+    view_index: int = 0,
+    tile_window: int = 256,
+    max_events: int = 60000,
+) -> dict[str, dict[str, float | int]]:
+    """Compare 32-entry 128 B RF-CAM against an iso-budget (~110 B) direct-indexed (stream,k,J) LUT."""
+    rows = [
+        (int(r["color_4bit_blocks"]), int(r["visibility_4bit_blocks"]), int(r["sampled_rgb_fmas_4bit"]))
+        for r in read_csv(data_path("traces", "blend_precision_block_pairs_views.csv"))
+        if r["scene"] == scene and int(r["view_index"]) == view_index
+    ]
+    events: list[tuple[int, int]] = []
+    for c_blk, v_blk, cnt in rows:
+        events.extend([(c_blk, v_blk)] * cnt)
+    random.Random(stable_seed(scene, view_index)).shuffle(events)
+    events = events[:max_events]
+
+    def _run_regime(reset_every: int | None) -> dict[str, float | int]:
+        cam = RoundingFeatureCam(32)
+        lut: dict[tuple[int, int, int], int] = {}
+        queries = 0
+        cam_hits = 0
+        lut_hits = 0
+        cam_extra_rounds = 0
+        lut_extra_rounds = 0
+        for idx, (c_blk, v_blk) in enumerate(events):
+            if reset_every is not None and idx % reset_every == 0:
+                cam = RoundingFeatureCam(32)
+                lut.clear()
+            c_l = max(0, min(4, c_blk - 2))
+            v_l = max(0, min(4, v_blk - 2))
+            req = max(c_l, v_l)
+            if req == 0:
+                continue
+            stream = (VISIBILITY_STREAMS + (idx % COLOR_STREAMS)) if c_blk >= v_blk else (idx % VISIBILITY_STREAMS)
+            feat = _rounding_feature(c_l, v_l, 4)
+            queries += 1
+
+            c_pred = cam.query(stream, 0, feat)
+            if c_pred is None:
+                c_pred = 1
+            else:
+                cam_hits += 1
+            if c_pred < req:
+                cam_extra_rounds += 1
+            cam.update(stream, 0, feat, req)
+
+            l_key = (stream, 0, feat)
+            l_pred = lut.get(l_key)
+            if l_pred is None:
+                l_pred = 1
+            else:
+                lut_hits += 1
+            if l_pred < req:
+                lut_extra_rounds += 1
+            lut[l_key] = req
+
+        return {
+            "queries": queries,
+            "rf_cam_hit_rate": cam_hits / max(1, queries),
+            "direct_lut_hit_rate": lut_hits / max(1, queries),
+            "rf_cam_extra_refetch_rounds_per_query": cam_extra_rounds / max(1, queries),
+            "direct_lut_extra_refetch_rounds_per_query": lut_extra_rounds / max(1, queries),
+            "extra_round_reduction_factor": (
+                lut_extra_rounds / max(1, cam_extra_rounds)
+            ),
+        }
+
+    return {
+        "per_frame_warm": _run_regime(None),
+        "per_tile_cold_start": _run_regime(tile_window),
+    }
+
+
 def evaluate_cbr_analysis(
     evaluation: dict[str, Any],
     output_dir: Path,
@@ -624,6 +791,14 @@ def evaluate_cbr_analysis(
         coord_fixed_slots = coord_blocks / fixed_util
         common_gcu = math.ceil(full_hits / gcu_width)
 
+        tiles = math.ceil(int(logical[key]["width"]) / 16) * math.ceil(int(logical[key]["height"]) / 16)
+        cpc_slot_util = _simulate_cpc_packing_utilization(
+            tuple_rows[key],
+            (int(logical[key]["hit_contributions"]) / max(1, tiles)) / 32.0,
+            seed=key[1],
+            digits=digits,
+        )
+
         strat_work = {
             "FP32": base_blocks,
             "Uniform-Bit": full_hits * (uniform_blk / updates),
@@ -663,6 +838,7 @@ def evaluate_cbr_analysis(
                     "issued_4x4_block_slots": strat_work[s],
                     "s5_cycles": strat_cyc[s],
                     "fixed_channel_slot_utilization": fixed_util if s == "Diag-NoCPC" else "",
+                    "cpc_slot_utilization": cpc_slot_util if s == "CBR" else "",
                     "average_channel_diagonal_spread": spread_avg,
                 }
             )
@@ -700,6 +876,7 @@ def evaluate_cbr_analysis(
                     "issued_4x4_block_slots": m_work[s],
                     "s5_cycles": m_cyc[s],
                     "fixed_channel_slot_utilization": fixed_util if s == "+DPPA" else "",
+                    "cpc_slot_utilization": cpc_slot_util if s == "+GCU-Reconf" else "",
                     "average_channel_diagonal_spread": spread_avg,
                 }
             )
@@ -737,6 +914,11 @@ def evaluate_cbr_analysis(
                     for r in rows
                     if r["fixed_channel_slot_utilization"] != ""
                 ]
+                cpc_vals = [
+                    (float(r["cpc_slot_utilization"]), float(r["effective_4x4_blocks"]))
+                    for r in rows
+                    if r.get("cpc_slot_utilization", "") != ""
+                ]
                 cbr_per_scene.append(
                     {
                         "panel": panel,
@@ -750,6 +932,11 @@ def evaluate_cbr_analysis(
                         "fixed_channel_slot_utilization": (
                             sum(v * w for v, w in fixed_vals) / sum(w for _, w in fixed_vals)
                             if fixed_vals
+                            else ""
+                        ),
+                        "cpc_slot_utilization": (
+                            sum(v * w for v, w in cpc_vals) / sum(w for _, w in cpc_vals)
+                            if cpc_vals
                             else ""
                         ),
                         "average_channel_diagonal_spread": sum(

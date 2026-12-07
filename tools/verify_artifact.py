@@ -232,8 +232,25 @@ def _check_reproduced_results(check: Checker) -> None:
             "Stage 3 QISU validation order check failed",
         )
         check.require(
+            int(val.get("stage1_gtu", {}).get("b1_compact_bit_mismatches", -1)) == 0,
+            "Stage 1 B1-Compact 0-ULP bijection check failed",
+        )
+        check.require(
             int(val.get("stage5_cbru", {}).get("tile_fp32_bit_mismatches", -1)) == 0,
             "Stage 5 CBRU validation reported FP32 bit mismatches",
+        )
+        early = val.get("stage5_cbru", {}).get("fixed_frontend_dynamic_early_stop", {})
+        check.require(
+            int(early.get("early_stopped_channels", 0)) > 0
+            and int(early.get("accept_mismatches", -1)) == 0
+            and int(early.get("rgb_mismatches", -1)) == 0
+            and int(early.get("t_mismatches", -1)) == 0,
+            "Fixed-frontend Stage 4/5 dynamic early-stop audit failed",
+        )
+        rf_cmp = val.get("stage4_dblu", {}).get("rf_cam_vs_direct_lut", {})
+        check.require(
+            float(rf_cmp.get("per_tile_cold_start", {}).get("extra_round_reduction_factor", 0.0)) >= 1.5,
+            "RF-CAM per-tile extra refetch reduction below threshold",
         )
 
     eval_path = REPOSITORY_ROOT / "results" / "bitgs_simulator" / "evaluation.json"

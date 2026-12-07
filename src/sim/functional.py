@@ -383,59 +383,122 @@ def logit_opacity_decode(logits: Sequence[float]) -> list[float]:
 
 @dataclass(frozen=True)
 class LayeredEncoding:
-    base: tuple[tuple[float, ...], ...]
-    exponents: tuple[tuple[tuple[int, ...], ...], ...]
-    corrections: tuple[tuple[tuple[tuple[int, ...], ...], ...], ...]
-    residual_bounds: tuple[tuple[tuple[float, ...], ...], ...]
+    """IEEE-754 B1-Compact layered bit-plane encoding (0-ULP bijection at full depth).
+
+    Each 16-Gaussian Morton group stores per scalar component:
+      - 10-bit header: 8-bit group max biased exponent E_g + 2-bit delta-width mode
+        selecting b_exp in {0, 2, 4, 8}.
+      - Base plane (layer 0): per-Gaussian delta_E_i (b_exp bits) + 8-bit base
+        (1-bit sign + top 7 fraction bits F[22:16]).
+      - Refinement layers l = 1..4: 4-bit unsigned mantissa slices directly from
+        F[15:12], F[11:8], F[7:4], F[3:0] with zero shared exponent overhead.
+    """
+
+    group_max_exp: tuple[tuple[int, ...], ...]
+    group_exp_mode: tuple[tuple[int, ...], ...]
+    delta_exp: tuple[tuple[tuple[int, ...], ...], ...]
+    signs: tuple[tuple[tuple[int, ...], ...], ...]
+    base_top7: tuple[tuple[tuple[int, ...], ...], ...]
+    ref_nibbles: tuple[tuple[tuple[tuple[int, ...], ...], ...], ...]
     valid_per_group: tuple[int, ...]
     original_count: int
     group_size: int
+    refinement_layers: int = 4
 
     @property
     def layer_count(self) -> int:
-        return len(self.corrections)
+        return 1 + self.refinement_layers
 
     @property
     def group_count(self) -> int:
-        return len(self.base)
+        return len(self.group_max_exp)
 
     @property
     def component_count(self) -> int:
-        return len(self.base[0])
+        return len(self.group_max_exp[0])
 
-    def reconstruct_gaussian(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
-        """Expand a_i^(k) = a_bar_g + 2^{e_{g,0}} q_{i,0} + sum_{l=1..k} 2^{e_{g,l}} q_{i,l}."""
+    @property
+    def mean_exponent_delta_bits(self) -> float:
+        mode_to_bits = (0, 2, 4, 8)
+        total = 0
+        count = 0
+        for g in range(self.group_count):
+            valid_n = self.valid_per_group[g]
+            for c in range(self.component_count):
+                total += valid_n * mode_to_bits[self.group_exp_mode[g][c]]
+                count += valid_n
+        return total / max(1, count)
+
+    @property
+    def measured_initial_bits(self) -> float:
+        return 8.0 + 10.0 / float(self.group_size) + self.mean_exponent_delta_bits
+
+    def _reconstruct_component_bits(
+        self, g: int, lane: int, c: int, refinement_layer: int
+    ) -> tuple[int, int]:
+        e_i = self.group_max_exp[g][c] - self.delta_exp[g][lane][c]
+        s_i = self.signs[g][lane][c]
+        frac = self.base_top7[g][lane][c] << 16
+        for l in range(1, refinement_layer + 1):
+            frac |= self.ref_nibbles[l - 1][g][lane][c] << (16 - 4 * l)
+        rem_bits = max(0, 16 - 4 * refinement_layer)
+        low_mask = (1 << rem_bits) - 1 if rem_bits > 0 else 0
+        u_lo = (s_i << 31) | (e_i << 23) | frac
+        u_hi = u_lo | low_mask
+        return u_lo, u_hi
+
+    def reconstruct_interval(
+        self, gaussian_id: int, refinement_layer: int
+    ) -> tuple[tuple[float, float], ...]:
+        """Exact zero-arithmetic IEEE-754 interval [a_L, a_U] at refinement_layer in 0..4."""
         if refinement_layer < 0 or refinement_layer >= self.layer_count:
             raise ValueError(f"refinement_layer must be in [0, {self.layer_count - 1}]")
         g = gaussian_id // self.group_size
         lane = gaussian_id % self.group_size
-        vals = list(self.base[g])
-        for l in range(refinement_layer + 1):
-            exp_lg = self.exponents[l][g]
-            corr = self.corrections[l][g][lane]
-            for c in range(self.component_count):
-                vals[c] += math.ldexp(float(corr[c]), exp_lg[c])
-        return tuple(vals)
+        out: list[tuple[float, float]] = []
+        for c in range(self.component_count):
+            u_lo, u_hi = self._reconstruct_component_bits(g, lane, c, refinement_layer)
+            v_lo = bits_to_fp32(u_lo)
+            v_hi = bits_to_fp32(u_hi)
+            out.append((v_lo, v_hi) if v_lo <= v_hi else (v_hi, v_lo))
+        return tuple(out)
 
-    def layer_delta(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
-        """Return incremental delta 2^{e_{g,l}} * q_{i,l} for refinement layer l in 1..4."""
+    def reconstruct_gaussian(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
+        """Reconstruct zero-filled prefix value at refinement_layer in 0..4 (0-ULP exact at k=4)."""
+        if refinement_layer < 0 or refinement_layer >= self.layer_count:
+            raise ValueError(f"refinement_layer must be in [0, {self.layer_count - 1}]")
         g = gaussian_id // self.group_size
         lane = gaussian_id % self.group_size
-        exp_lg = self.exponents[refinement_layer][g]
-        corr = self.corrections[refinement_layer][g][lane]
-        return tuple(math.ldexp(float(corr[c]), exp_lg[c]) for c in range(self.component_count))
+        return tuple(
+            bits_to_fp32(self._reconstruct_component_bits(g, lane, c, refinement_layer)[0])
+            for c in range(self.component_count)
+        )
+
+    def layer_delta(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
+        """Return exact incremental delta between layer (l-1) and layer l (for l in 1..4)."""
+        if refinement_layer <= 0 or refinement_layer >= self.layer_count:
+            raise ValueError(f"refinement_layer must be in [1, {self.layer_count - 1}]")
+        prev = self.reconstruct_gaussian(gaussian_id, refinement_layer - 1)
+        curr = self.reconstruct_gaussian(gaussian_id, refinement_layer)
+        return tuple(curr[c] - prev[c] for c in range(self.component_count))
 
     def residual_bound_for(self, gaussian_id: int, refinement_layer: int) -> tuple[float, ...]:
-        g = gaussian_id // self.group_size
+        """Exact upper bound |a_true - a^(k)| <= |v_hi - v_lo| (0.0 at full depth k=4)."""
         if refinement_layer >= self.layer_count - 1:
             return (0.0,) * self.component_count
-        return self.residual_bounds[refinement_layer][g]
+        g = gaussian_id // self.group_size
+        lane = gaussian_id % self.group_size
+        bounds: list[float] = []
+        for c in range(self.component_count):
+            u_lo, u_hi = self._reconstruct_component_bits(g, lane, c, refinement_layer)
+            bounds.append(abs(bits_to_fp32(u_hi) - bits_to_fp32(u_lo)))
+        return tuple(bounds)
 
     def reconstruct(
         self,
         layers: int | Sequence[int] | None = None,
     ) -> list[list[float]]:
-        """Reconstruct attributes using `layers` (number of encoded layers 0..layer_count)."""
+        """Reconstruct attributes using `layers` (encoded layers 0..5; 5 = full 0-ULP FP32)."""
         if layers is None:
             per_gaussian = [self.layer_count] * self.original_count
         elif isinstance(layers, int):
@@ -448,25 +511,17 @@ class LayeredEncoding:
             per_gaussian = [int(v) for v in layers]
 
         decoded: list[list[float]] = []
-        idx = 0
-        for g in range(self.group_count):
-            valid_n = self.valid_per_group[g]
-            base_g = self.base[g]
-            for lane in range(valid_n):
-                used = per_gaussian[idx]
-                idx += 1
-                vals = list(base_g)
-                for l in range(used):
-                    exp_lg = self.exponents[l][g]
-                    corr_lgl = self.corrections[l][g][lane]
-                    for c in range(self.component_count):
-                        vals[c] += math.ldexp(float(corr_lgl[c]), exp_lg[c])
-                decoded.append(vals)
+        for idx in range(self.original_count):
+            used = per_gaussian[idx]
+            if used == 0:
+                decoded.append([0.0] * self.component_count)
+            else:
+                decoded.append(list(self.reconstruct_gaussian(idx, used - 1)))
         return decoded
 
 
 class LayeredGaussianCodec:
-    """Hierarchical group-shared-exponent codec (8-bit initial + 4x4-bit refinement layers)."""
+    """IEEE-754 B1-Compact progressive bit-plane codec (8b base + 4x4b unsigned mantissa planes)."""
 
     def __init__(
         self,
@@ -474,6 +529,7 @@ class LayeredGaussianCodec:
         initial_bits: int = 8,
         refinement_bits: int = 4,
         refinement_layers: int = 4,
+        mean_exponent_delta_bits: float = 3.55,
     ) -> None:
         for name, value in (
             ("group_size", group_size),
@@ -483,21 +539,23 @@ class LayeredGaussianCodec:
         ):
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
-        if initial_bits > 8 or refinement_bits > 8:
-            raise ValueError("signed correction layers require <= 8 bits")
+        if initial_bits != 8 or refinement_bits != 4 or refinement_layers != 4:
+            raise ValueError("B1-Compact IEEE-754 codec requires 8b initial + 4x4b refinement layers")
         self.group_size = group_size
         self.initial_bits = initial_bits
         self.refinement_bits = refinement_bits
         self.refinement_layers = refinement_layers
+        self.group_header_bits = 10
+        self.mean_exponent_delta_bits = float(mean_exponent_delta_bits)
         self.layer_bits = (initial_bits,) + (refinement_bits,) * refinement_layers
 
     @property
     def initial_effective_bits(self) -> float:
-        return self.initial_bits + (32.0 + 8.0) / self.group_size
+        return self.initial_bits + self.group_header_bits / float(self.group_size) + self.mean_exponent_delta_bits
 
     @property
     def refinement_effective_bits_per_layer(self) -> float:
-        return self.refinement_bits + 8.0 / self.group_size
+        return float(self.refinement_bits)
 
     def encode(self, attributes: Sequence[Sequence[float]]) -> LayeredEncoding:
         count = len(attributes)
@@ -506,80 +564,89 @@ class LayeredGaussianCodec:
         components = len(attributes[0])
         groups = (count + self.group_size - 1) // self.group_size
 
-        base_all: list[tuple[float, ...]] = []
+        group_max_exp: list[tuple[int, ...]] = []
+        group_exp_mode: list[tuple[int, ...]] = []
+        delta_exp_all: list[tuple[tuple[int, ...], ...]] = []
+        signs_all: list[tuple[tuple[int, ...], ...]] = []
+        base_top7_all: list[tuple[tuple[int, ...], ...]] = []
+        ref_nibbles_layers: list[list[tuple[tuple[int, ...], ...]]] = [
+            [] for _ in range(self.refinement_layers)
+        ]
         valid_counts: list[int] = []
-        residuals: list[list[list[float]]] = []
 
         for g in range(groups):
             start = g * self.group_size
             end = min(count, start + self.group_size)
             valid_n = end - start
             valid_counts.append(valid_n)
-            mean_g = [0.0] * components
-            for i in range(start, end):
-                row = attributes[i]
+
+            raw_bits: list[list[int]] = [[0] * components for _ in range(self.group_size)]
+            exps: list[list[int]] = [[0] * components for _ in range(self.group_size)]
+            for lane in range(valid_n):
+                row = attributes[start + lane]
                 for c in range(components):
                     v = float(row[c])
                     if not math.isfinite(v):
                         raise ValueError("attributes contain non-finite values")
-                    mean_g[c] += v
-            mean_g = [s / valid_n for s in mean_g]
-            base_all.append(tuple(mean_g))
-            res_g: list[list[float]] = []
+                    u = fp32_bits(v)
+                    raw_bits[lane][c] = u
+                    exps[lane][c] = (u >> 23) & 0xFF
+
+            eg_row: list[int] = []
+            mode_row: list[int] = []
+            for c in range(components):
+                eg = max(exps[lane][c] for lane in range(valid_n))
+                max_delta = max(eg - exps[lane][c] for lane in range(valid_n))
+                if max_delta == 0:
+                    mode = 0
+                elif max_delta <= 3:
+                    mode = 1
+                elif max_delta <= 15:
+                    mode = 2
+                else:
+                    mode = 3
+                eg_row.append(eg)
+                mode_row.append(mode)
+            group_max_exp.append(tuple(eg_row))
+            group_exp_mode.append(tuple(mode_row))
+
+            d_exp_g: list[tuple[int, ...]] = []
+            signs_g: list[tuple[int, ...]] = []
+            top7_g: list[tuple[int, ...]] = []
+            nibs_g: list[list[tuple[int, ...]]] = [[] for _ in range(self.refinement_layers)]
             for lane in range(self.group_size):
                 if lane < valid_n:
-                    row = attributes[start + lane]
-                    res_g.append([float(row[c]) - mean_g[c] for c in range(components)])
+                    d_exp_g.append(tuple(eg_row[c] - exps[lane][c] for c in range(components)))
+                    signs_g.append(tuple((raw_bits[lane][c] >> 31) & 1 for c in range(components)))
+                    top7_g.append(tuple((raw_bits[lane][c] >> 16) & 0x7F for c in range(components)))
+                    for l in range(self.refinement_layers):
+                        shift = 12 - 4 * l
+                        nibs_g[l].append(tuple((raw_bits[lane][c] >> shift) & 0xF for c in range(components)))
                 else:
-                    res_g.append([0.0] * components)
-            residuals.append(res_g)
+                    zeros = (0,) * components
+                    d_exp_g.append(zeros)
+                    signs_g.append(zeros)
+                    top7_g.append(zeros)
+                    for l in range(self.refinement_layers):
+                        nibs_g[l].append(zeros)
 
-        exponents_all: list[tuple[tuple[int, ...], ...]] = []
-        corrections_all: list[tuple[tuple[tuple[int, ...], ...], ...]] = []
-        bounds_all: list[tuple[tuple[float, ...], ...]] = []
-
-        for bits in self.layer_bits:
-            max_int = (1 << (bits - 1)) - 1
-            if max_int <= 0:
-                raise ValueError("signed symmetric correction layers require at least 2 bits")
-            exp_layer: list[tuple[int, ...]] = []
-            corr_layer: list[tuple[tuple[int, ...], ...]] = []
-            bound_layer: list[tuple[float, ...]] = []
-            for g in range(groups):
-                valid_n = valid_counts[g]
-                exp_g: list[int] = []
-                bound_g: list[float] = []
-                corr_g: list[list[int]] = [[0] * components for _ in range(self.group_size)]
-                for c in range(components):
-                    radius = max(abs(residuals[g][lane][c]) for lane in range(valid_n))
-                    exp = math.ceil(math.log2(radius / max_int)) if radius > 0.0 else 0
-                    exp_g.append(exp)
-                    step = math.ldexp(1.0, exp)
-                    max_rem = 0.0
-                    for lane in range(valid_n):
-                        q = int(round(residuals[g][lane][c] / step))
-                        q = max(-max_int, min(max_int, q))
-                        corr_g[lane][c] = q
-                        rem = residuals[g][lane][c] - q * step
-                        residuals[g][lane][c] = rem
-                        if abs(rem) > max_rem:
-                            max_rem = abs(rem)
-                    bound_g.append(max_rem)
-                exp_layer.append(tuple(exp_g))
-                corr_layer.append(tuple(tuple(row) for row in corr_g))
-                bound_layer.append(tuple(bound_g))
-            exponents_all.append(tuple(exp_layer))
-            corrections_all.append(tuple(corr_layer))
-            bounds_all.append(tuple(bound_layer))
+            delta_exp_all.append(tuple(d_exp_g))
+            signs_all.append(tuple(signs_g))
+            base_top7_all.append(tuple(top7_g))
+            for l in range(self.refinement_layers):
+                ref_nibbles_layers[l].append(tuple(nibs_g[l]))
 
         return LayeredEncoding(
-            base=tuple(base_all),
-            exponents=tuple(exponents_all),
-            corrections=tuple(corrections_all),
-            residual_bounds=tuple(bounds_all),
+            group_max_exp=tuple(group_max_exp),
+            group_exp_mode=tuple(group_exp_mode),
+            delta_exp=tuple(delta_exp_all),
+            signs=tuple(signs_all),
+            base_top7=tuple(base_top7_all),
+            ref_nibbles=tuple(tuple(layer_rows) for layer_rows in ref_nibbles_layers),
             valid_per_group=tuple(valid_counts),
             original_count=count,
             group_size=self.group_size,
+            refinement_layers=self.refinement_layers,
         )
 
 
@@ -1338,3 +1405,160 @@ def coordinated_loading_diagonal_fma(
         visibility_blocks=tuple(vblk_rows),
         cancelled_refinement_layers=cancelled_layers,
     )
+
+
+def verify_stage45_dynamic_early_stop(
+    *,
+    num_random_updates: int = 20000,
+    num_boundary_alpha_updates: int = 1000,
+    seed: int = 2026,
+) -> dict[str, int | float]:
+    """Fixed-frontend Stage 4/5 dynamic early-stopping equivalence check.
+
+    Exercises signed degree-3 SH colors, opacity acceptance around 1/255, and
+    w = T * alpha exponent crossings against monolithic FP32 reference updates.
+    """
+    import random
+
+    rng = random.Random(seed)
+    alpha_thresh = to_fp32(1.0 / 255.0)
+    lut = remaining_diagonal_bound_lut(digits_per_operand=6, digit_bits=4)
+    codec = LayeredGaussianCodec(group_size=16, initial_bits=8, refinement_bits=4, refinement_layers=4)
+
+    alphas: list[float] = []
+    transmittances: list[float] = []
+    colors: list[tuple[float, float, float]] = []
+    accums: list[tuple[float, float, float]] = []
+
+    for _ in range(num_random_updates):
+        a = to_fp32(rng.uniform(1e-4, 0.99))
+        t = to_fp32(rng.uniform(1e-4, 1.0))
+        raw_c = tuple(to_fp32(rng.uniform(-0.25, 1.5)) for _ in range(3))
+        c = tuple(to_fp32(max(0.0, v)) for v in raw_c)
+        acc = tuple(to_fp32(rng.uniform(0.0, 1.5)) for _ in range(3))
+        alphas.append(a)
+        transmittances.append(t)
+        colors.append(c)
+        accums.append(acc)
+
+    for _ in range(num_boundary_alpha_updates):
+        a = to_fp32(max(0.0, (1.0 / 255.0) + rng.uniform(-1e-4, 1e-4)))
+        t = to_fp32(rng.uniform(0.01, 1.0))
+        c = tuple(to_fp32(rng.uniform(0.0, 1.5)) for _ in range(3))
+        acc = tuple(to_fp32(rng.uniform(0.0, 1.5)) for _ in range(3))
+        alphas.append(a)
+        transmittances.append(t)
+        colors.append(c)
+        accums.append(acc)
+
+    alphas.append(bits_to_fp32(0x3F000001))
+    transmittances.append(bits_to_fp32(0x3F000000))
+    colors.append((to_fp32(0.75), to_fp32(0.125), to_fp32(1.25)))
+    accums.append((to_fp32(0.5), to_fp32(0.5), to_fp32(0.5)))
+
+    alpha_enc = codec.encode([[a] for a in alphas])
+    color_enc = codec.encode(colors)
+
+    total_updates = len(alphas)
+    accepted_updates = 0
+    early_stopped_channels = 0
+    total_channels_evaluated = 0
+    accept_mismatches = 0
+    rgb_mismatches = 0
+    t_mismatches = 0
+    max_ulp = 0
+
+    for idx in range(total_updates):
+        a_ref = alphas[idx]
+        t_cur = transmittances[idx]
+        ref_accept = a_ref >= alpha_thresh
+
+        decided_accept = None
+        for k in range(codec.refinement_layers + 1):
+            a_lo, a_hi = alpha_enc.reconstruct_interval(idx, k)[0]
+            if a_lo >= alpha_thresh:
+                decided_accept = True
+                break
+            if a_hi < alpha_thresh:
+                decided_accept = False
+                break
+        if decided_accept is None:
+            decided_accept = alpha_enc.reconstruct_gaussian(idx, codec.refinement_layers)[0] >= alpha_thresh
+        if decided_accept != ref_accept:
+            accept_mismatches += 1
+        if not decided_accept:
+            continue
+
+        accepted_updates += 1
+        a_full = alpha_enc.reconstruct_gaussian(idx, codec.refinement_layers)[0]
+        w_ref = to_fp32(t_cur * a_ref)
+        w_bitgs = to_fp32(t_cur * a_full)
+        t_new_ref = to_fp32(t_cur * to_fp32(1.0 - a_ref))
+        t_new_bitgs = to_fp32(t_cur * to_fp32(1.0 - a_full))
+        if fp32_bits(t_new_bitgs) != fp32_bits(t_new_ref):
+            t_mismatches += 1
+
+        sw, mw, ew = decompose_binary32(w_bitgs)
+        w_digits = [(mw >> (4 * (5 - d))) & 0xF for d in range(6)]
+        c_full_row = color_enc.reconstruct_gaussian(idx, codec.refinement_layers)
+
+        for ch in range(3):
+            total_channels_evaluated += 1
+            c_ref = colors[idx][ch]
+            acc_val = accums[idx][ch]
+            ref_out = to_fp32(acc_val + to_fp32(w_ref * c_ref))
+
+            sc, mc, ec = decompose_binary32(c_full_row[ch])
+            c_digits = [(mc >> (4 * (5 - d))) & 0xF for d in range(6)]
+            sign_prod = sw * sc
+            exp_prod = ew + ec
+
+            acc_int = 0
+            out_val = None
+            for d in range(11):
+                shift = 4 * (10 - d)
+                diag_sum = 0
+                i_lo = max(0, d - 5)
+                i_hi = min(5, d)
+                for i in range(i_lo, i_hi + 1):
+                    diag_sum += w_digits[i] * c_digits[d - i]
+                acc_int += diag_sum << shift
+
+                if d < 10:
+                    lo_exact = math.ldexp(float(acc_int), exp_prod) * sign_prod
+                    hi_exact = math.ldexp(float(acc_int + lut[d]), exp_prod) * sign_prod
+                    p_lo_raw = min(lo_exact, hi_exact)
+                    p_hi_raw = max(lo_exact, hi_exact)
+                    p_lo = to_fp32(p_lo_raw)
+                    if p_lo > p_lo_raw:
+                        p_lo = nextafter_fp32(p_lo, -math.inf)
+                    p_hi = to_fp32(p_hi_raw)
+                    if p_hi < p_hi_raw:
+                        p_hi = nextafter_fp32(p_hi, math.inf)
+                    c_lo = to_fp32(acc_val + p_lo)
+                    c_hi = to_fp32(acc_val + p_hi)
+                    if fp32_bits(c_lo) == fp32_bits(c_hi):
+                        out_val = c_lo
+                        early_stopped_channels += 1
+                        break
+
+            if out_val is None:
+                out_val = to_fp32(acc_val + to_fp32(w_bitgs * c_full_row[ch]))
+
+            b_out = fp32_bits(out_val)
+            b_ref = fp32_bits(ref_out)
+            if b_out != b_ref:
+                rgb_mismatches += 1
+                max_ulp = max(max_ulp, abs(b_out - b_ref))
+
+    return {
+        "total_updates": total_updates,
+        "accepted_updates": accepted_updates,
+        "total_channels_evaluated": total_channels_evaluated,
+        "early_stopped_channels": early_stopped_channels,
+        "early_stop_rate": early_stopped_channels / max(1, total_channels_evaluated),
+        "accept_mismatches": accept_mismatches,
+        "rgb_mismatches": rgb_mismatches,
+        "t_mismatches": t_mismatches,
+        "max_ulp": max_ulp,
+    }

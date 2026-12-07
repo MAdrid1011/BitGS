@@ -18,8 +18,36 @@
     "initial_bits": 8,
     "refinement_bits": 4,
     "refinement_layers": 4,
-    "shared_base_bits": 32,
-    "shared_exponent_bits": 8
+    "group_header_bits": 10,
+    "shared_refinement_exponent_bits": 0,
+    "exponent_delta_bits_by_scene": {
+      "bicycle": 3.529,
+      "garden": 3.61,
+      "stump": 3.441,
+      "treehill": 3.547,
+      "flowers": 3.475,
+      "drjohnson": 3.685
+    },
+    "exponent_delta_bits_by_group_size": {
+      "8": {
+        "bicycle": 3.008,
+        "treehill": 3.005,
+        "drjohnson": 3.087
+      },
+      "16": {
+        "bicycle": 3.529,
+        "garden": 3.61,
+        "stump": 3.441,
+        "treehill": 3.547,
+        "flowers": 3.475,
+        "drjohnson": 3.685
+      },
+      "32": {
+        "bicycle": 3.836,
+        "treehill": 3.889,
+        "drjohnson": 4.078
+      }
+    }
   },
   "dynamic_traffic": {
     "reference_scalar_bits": 32,

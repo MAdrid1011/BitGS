@@ -43,7 +43,7 @@ BitGS executes 3DGS inference across a five-stage closed-loop progressive bit-le
 In addition to the Chisel RTL, Verilator + Ramulator 2.0 co-simulation, and 28 nm synthesis flow, `src/sim/` is included as a **lightweight pure-Python (stdlib-only) auxiliary companion layer**:
 
 - **Five-Stage Closed-Loop Functional Reference (`make validate`)**: Executes `BitGSTop.execute_frame` (`src/sim/rtl/top.py`) end-to-end across Stages 1–5 against a monolithic FP32 reference renderer to verify zero FP32 bit mismatches, QISU DRAM-spill ordering, and ablation monotonicity.
-- **Fast 138-View Evaluation & Sweep Driver (`make evaluate`)**: Consumes the Ramulator 2.0 LPDDR5-6400 co-simulation profile (`results/bitgs_rtl/lpddr5_cosim.json`), 28 nm DC + CACTI physical summary (`results/bitgs_rtl/physical.json`), DRAMPower calibration, and per-view workload/baseline data (`data/`) to regenerate all evaluation CSV datasets (end-to-end performance, stage/control breakdown, system energy & area efficiency, cross-platform comparison, iso-hardware ablation, DBL/CBR mechanism & worst-case analyses, 3-scene sensitivity sweeps, and 4DGS/4K scalability) in ~1 minute on CPU.
+- **Fast 138-View Evaluation & Sweep Driver (`make evaluate`)**: Evaluates all 138 official views under the matched 256-bit LPDDR5-6400 (204.8 GB/s, Ramulator 2.0 verified) interface shared with `DeGS-64`, combining Stage 1 B1-Compact bit budgets (`12.1–12.3b` initial, `+4.0b/layer`), 32-context CPC slot packing (`94.9%–99.0%` utilization), 28 nm DC + CACTI physical summary (`results/bitgs_rtl/physical.json`), DRAMPower calibration, and per-view workload/baseline data (`data/`) to regenerate all evaluation CSV datasets (`6.80×` vs. AGX Orin, `2.40×` vs. DeGS-64, `2.11×` vs. DeGS-64 + SizeGS) in ~1–2 minutes on CPU.
 
 ---
 
@@ -64,7 +64,7 @@ make reproduce
 | `make rtl-emit-synthesis` | **Primary (Synthesis)** | Emit production SystemVerilog blocks for Synopsys Design Compiler 28 nm synthesis |
 | `make report-physical` | **Primary (Physical)** | Assemble the 28 nm / 1 GHz unit-grouped area, power, and timing closure report (DC + CACTI 1R1W SRAM) |
 | `make prepare-data` / `make quality` | **Primary (CUDA Quality)** | Optional: download official 30K checkpoints + 138 GT views and re-render paired FP32/BitGS PSNR, SSIM, and LPIPS |
-| `make validate` | **Auxiliary (Functional Ref.)** | Run standalone pure-Python five-stage closed-loop functional reference verification (`BitGSTop.execute_frame`) |
+| `make validate` | **Auxiliary (Functional Ref.)** | Run standalone pure-Python five-stage closed-loop verification (`BitGSTop.execute_frame`), Stage 1 B1-Compact 0-ULP bijection, fixed-frontend Stage 4/5 dynamic early-stop audit (21,001 updates, 0 mismatches), and RF-CAM vs. direct-LUT check |
 | `make evaluate` | **Auxiliary (Fast Eval)** | Run functional validation and regenerate all 138-view evaluation CSVs under `results/evaluation/` using the Ramulator 2.0 LPDDR5-6400 profile and DRAMPower calibration |
 | `make reproduce` | **End-to-End** | Run `rtl-cosim`, `report-physical`, `evaluate`, and `verify` in sequence |
 | `make verify` | **Verification** | Check inputs, repository portability, RTL bitwise equivalence, Ramulator 2.0 16-ch profile, 28 nm timing closure, and output schemas |
